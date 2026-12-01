@@ -148,6 +148,7 @@ const KNOWN_PLAYER_PROFILES: Record<string, Omit<PlayerVisualProfile, 'isGoalkee
   p_ronaldo:    { jerseyNumber: 7,  skinTone: 0xE8BE92, hairColor: 0x1D1611, hairStyle: 'spiky' },
   p_neymar:     { jerseyNumber: 11, skinTone: 0xD7A476, hairColor: 0x231810, hairStyle: 'spiky' },
   p_pele:       { jerseyNumber: 10, skinTone: 0x8F5B36, hairColor: 0x14100E, hairStyle: 'buzz' },
+  p_secret_maradona: { jerseyNumber: 10, skinTone: 0xE2B28A, hairColor: 0x181310, hairStyle: 'curly' },
   p_zidane:     { jerseyNumber: 5,  skinTone: 0xECC49B, hairColor: 0x2A2018, hairStyle: 'buzz' },
   p_ronaldinho: { jerseyNumber: 10, skinTone: 0xB87E50, hairColor: 0x181310, hairStyle: 'curly' },
   p_maldini:    { jerseyNumber: 3,  skinTone: 0xF2CCA2, hairColor: 0x1F1610, hairStyle: 'swept' },
@@ -574,8 +575,11 @@ export function drawDetailedReferee(
   drawHairStyle(gfx, 0, -30.6 + bounceY, 6.4, 0x241B14, 'short', false);
 }
 
+export type SpectatorSeatTier = 'general' | 'club' | 'vip';
+
 /**
  * Draws ONE realistic individual stadium spectator (1 seat + 1 torso/shoulders + arms/scarf + 1 head + hair/cap).
+ * Supports 3 distinct stadium seating tiers: 'general' (일반좌석), 'club' (중간석), and 'vip' (VIP석).
  * Strictly uses direct fillRect / fillTriangle primitives (0 allocations, 0 Earcut) so hundreds of fans render instantly!
  */
 export function drawIndividualSpectator(
@@ -583,9 +587,10 @@ export function drawIndividualSpectator(
   sx: number,
   sy: number,
   scale: number,
-  seed: number
+  seed: number,
+  tier: SpectatorSeatTier = 'general'
 ): void {
-  const jerseyPalette = [
+  const generalPalette = [
     0x245484, // Home Royal Blue
     0x2E6BE6, // Bright Supporter Blue
     0xC9302C, // Away Crimson Red
@@ -595,37 +600,85 @@ export function drawIndividualSpectator(
     0x2C3E50, // Navy Jacket
     0xE67E22, // Orange Jersey
   ];
+  const clubPalette = [
+    0x213957, // Deep Navy Jacket
+    0x245484, // Royal Blue Polo
+    0xECEFF4, // Crisp White Polo
+    0xB89B68, // Champagne Knit
+    0x3B4657, // Charcoal Slate
+    0xA83232, // Burgundy Club Polo
+  ];
+  const vipPalette = [
+    0x1E222B, // Tailored Tuxedo Charcoal
+    0x18263A, // Midnight Navy Blazer
+    0xE8DEC8, // Champagne Cream Jacket
+    0x5C1F2E, // Royal Burgundy Suit
+    0x2D241E, // Espresso Tailored Suit
+  ];
   const skinPalette = [0xF6D7B2, 0xEAC096, 0xD29B6E, 0x8D5A36];
   const hairPalette = [0x181310, 0x2F2015, 0x5A3E28, 0xC89D46, 0x1E3A5F];
 
   const h = Math.abs(seed | 0);
-  const shirtColor = jerseyPalette[h % jerseyPalette.length];
+  const palette = tier === 'vip' ? vipPalette : tier === 'club' ? clubPalette : generalPalette;
+  const shirtColor = palette[h % palette.length];
   const skinColor = skinPalette[(h >> 3) % skinPalette.length];
   const hairColor = hairPalette[(h >> 5) % hairPalette.length];
-  const pose = (h >> 7) % 5; // 0..2 seated, 3 one-arm cheer, 4 two-arm scarf cheer!
+  const poseRoll = (h >> 7) % 5; // 0..2 seated, 3 one-arm cheer, 4 two-arm scarf (general only)
 
-  // 1. Individual Stadium Bucket Seat Backrest
-  gfx.fillStyle(0x1B222C, 0.92);
-  gfx.fillRect(sx - 4.0 * scale, sy - 6.8 * scale, 8.0 * scale, 6.6 * scale);
+  // 1. Tier-Specific Stadium Seat Design
+  if (tier === 'vip') {
+    // Wide dark-gold armchair outer shell + plush velvet burgundy seat + gold armrests
+    gfx.fillStyle(0x7A5A1C, 0.98);
+    fillFastBevelRect(gfx, sx - 5.2 * scale, sy - 7.8 * scale, 10.4 * scale, 7.6 * scale, 1.8 * scale);
+    gfx.fillStyle(0x6B1A2B, 0.98);
+    fillFastBevelRect(gfx, sx - 4.3 * scale, sy - 7.0 * scale, 8.6 * scale, 6.4 * scale, 1.4 * scale);
+    // Gold headrests & armrests
+    gfx.fillStyle(0xD4AF37, 0.94);
+    gfx.fillRect(sx - 5.3 * scale, sy - 3.6 * scale, 1.4 * scale, 3.6 * scale);
+    gfx.fillRect(sx + 3.9 * scale, sy - 3.6 * scale, 1.4 * scale, 3.6 * scale);
+    gfx.fillRect(sx - 3.0 * scale, sy - 7.8 * scale, 6.0 * scale, 1.1 * scale);
+  } else if (tier === 'club') {
+    // Padded royal-navy club bucket seat with silver-grey rim
+    gfx.fillStyle(0x1E3A5F, 0.96);
+    fillFastBevelRect(gfx, sx - 4.4 * scale, sy - 7.2 * scale, 8.8 * scale, 7.0 * scale, 1.4 * scale);
+    gfx.fillStyle(0xC8D2DF, 0.85);
+    gfx.fillRect(sx - 3.6 * scale, sy - 7.2 * scale, 7.2 * scale, 1.0 * scale);
+  } else {
+    // Standard stadium plastic seat (일반좌석)
+    gfx.fillStyle(0x273447, 0.94);
+    gfx.fillRect(sx - 4.0 * scale, sy - 6.8 * scale, 8.0 * scale, 6.6 * scale);
+  }
 
   // 2. Seated Legs / Lap
-  gfx.fillStyle(0x1F242D, 0.95);
+  gfx.fillStyle(tier === 'vip' ? 0x12151C : 0x1F242D, 0.96);
   gfx.fillRect(sx - 3.0 * scale, sy - 1.5 * scale, 2.6 * scale, 2.8 * scale);
   gfx.fillRect(sx + 0.4 * scale, sy - 1.5 * scale, 2.6 * scale, 2.8 * scale);
 
   // 3. Individual Torso & Beveled Shoulders (1 body = 1 person!)
   gfx.fillStyle(shirtColor, 1);
   fillFastBevelRect(gfx, sx - 3.6 * scale, sy - 7.4 * scale, 7.2 * scale, 6.4 * scale, 1.4 * scale);
-  // Collar V-trim
-  gfx.fillStyle(0xFFFFFF, 0.45);
-  gfx.fillTriangle(
-    sx - 1.3 * scale, sy - 7.3 * scale,
-    sx + 1.3 * scale, sy - 7.3 * scale,
-    sx, sy - 5.4 * scale
-  );
+  if (tier === 'vip') {
+    // Crisp white dress shirt V + gold/silk tie accent
+    gfx.fillStyle(0xF8FAFC, 0.92);
+    gfx.fillTriangle(
+      sx - 1.5 * scale, sy - 7.3 * scale,
+      sx + 1.5 * scale, sy - 7.3 * scale,
+      sx, sy - 4.6 * scale
+    );
+    gfx.fillStyle(0xD4AF37, 0.95);
+    gfx.fillRect(sx - 0.45 * scale, sy - 6.6 * scale, 0.9 * scale, 2.2 * scale);
+  } else {
+    // Collar V-trim
+    gfx.fillStyle(0xFFFFFF, 0.45);
+    gfx.fillTriangle(
+      sx - 1.3 * scale, sy - 7.3 * scale,
+      sx + 1.3 * scale, sy - 7.3 * scale,
+      sx, sy - 5.4 * scale
+    );
+  }
 
-  // 4. Arms & Cheering Scarf
-  if (pose === 4) {
+  // 4. Arms & Tier-Appropriate Posture
+  if (tier === 'general' && poseRoll === 4) {
     gfx.fillStyle(shirtColor, 1);
     gfx.fillRect(sx - 4.8 * scale, sy - 11.8 * scale, 1.6 * scale, 5.2 * scale);
     gfx.fillRect(sx + 3.2 * scale, sy - 11.8 * scale, 1.6 * scale, 5.2 * scale);
@@ -634,12 +687,19 @@ export function drawIndividualSpectator(
     gfx.fillRect(sx - 5.2 * scale, sy - 13.6 * scale, 10.4 * scale, 2.1 * scale);
     gfx.fillStyle(0xFFFFFF, 0.9);
     gfx.fillRect(sx - 1.6 * scale, sy - 13.6 * scale, 3.2 * scale, 2.1 * scale);
-  } else if (pose === 3) {
+  } else if (tier !== 'vip' && poseRoll === 3) {
     gfx.fillStyle(shirtColor, 1);
     gfx.fillRect(sx - 4.7 * scale, sy - 6.8 * scale, 1.5 * scale, 4.2 * scale);
     gfx.fillRect(sx + 3.2 * scale, sy - 11.4 * scale, 1.6 * scale, 5.0 * scale);
     gfx.fillStyle(skinColor, 1);
     gfx.fillRect(sx + 3.2 * scale, sy - 12.6 * scale, 1.6 * scale, 1.5 * scale);
+  } else if (tier === 'vip' && poseRoll === 3) {
+    // Composed VIP clap / slight celebratory toast raise
+    gfx.fillStyle(shirtColor, 1);
+    gfx.fillRect(sx - 4.8 * scale, sy - 6.8 * scale, 1.5 * scale, 4.2 * scale);
+    gfx.fillRect(sx + 3.3 * scale, sy - 8.8 * scale, 1.5 * scale, 4.0 * scale);
+    gfx.fillStyle(0xFDE68A, 0.95);
+    gfx.fillRect(sx + 3.6 * scale, sy - 10.4 * scale, 1.1 * scale, 1.8 * scale);
   } else {
     gfx.fillStyle(shirtColor, 1);
     gfx.fillRect(sx - 4.7 * scale, sy - 6.8 * scale, 1.5 * scale, 4.2 * scale);
@@ -656,10 +716,10 @@ export function drawIndividualSpectator(
   gfx.fillRect(sx - 1.2 * scale, sy - 10.5 * scale, 0.75 * scale, 0.75 * scale);
   gfx.fillRect(sx + 0.45 * scale, sy - 10.5 * scale, 0.75 * scale, 0.75 * scale);
 
-  // Hair Crown & Optional Cap Visor
+  // Hair Crown & Optional Supporter Cap Visor (general fans only)
   gfx.fillStyle(hairColor, 1);
   fillFastDome(gfx, sx, sy - 10.5 * scale, 2.6 * scale, Math.PI * 0.9, Math.PI * 2.1, 5);
-  if ((h % 7) === 0) {
+  if (tier === 'general' && (h % 7) === 0) {
     gfx.fillRect(sx - 2.2 * scale, sy - 11.2 * scale, 4.8 * scale, 0.9 * scale);
   }
 }

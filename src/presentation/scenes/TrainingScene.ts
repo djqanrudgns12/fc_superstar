@@ -115,6 +115,7 @@ export class TrainingScene extends Phaser.Scene {
   private countdown = 3;
   private countdownText!: Phaser.GameObjects.Text;
   private passedCount = 0;
+  private coneHitCount = 0;
 
   constructor() {
     super({ key: 'TrainingScene' });
@@ -156,6 +157,7 @@ export class TrainingScene extends Phaser.Scene {
     this.ballSpin = 0;
     this.ballRollAngle = 0;
     this.ballLooseStunMs = 0;
+    this.coneHitCount = 0;
   }
 
   private getViewScale(): number {
@@ -1114,6 +1116,7 @@ export class TrainingScene extends Phaser.Scene {
   private wobbleCone(cone: SlalomCone3D, showWarn: boolean) {
     if (cone.wobbleCooldown > 0) return;
     cone.wobbleCooldown = 450;
+    this.coneHitCount++;
 
     this.tweens.add({
       targets: cone.coneContainer,
@@ -1232,19 +1235,32 @@ export class TrainingScene extends Phaser.Scene {
     });
 
     const typeLabel = this.dataPayload.trainingType === 'strength' ? '힘(Strength)' : '심폐력(Stamina)';
-    this.showLuxuryResultCard(typeLabel, current, newStat, actualGain);
+
+    // Easter Egg #4-1: 3D Training Perfect No-Touch Speedrun (all cones, 0 hits, <= 18s)
+    const elapsedSec = TRAINING_TIME_LIMIT - this.timeLeft;
+    const isPerfectRun =
+      this.passedCount >= TRAINING_CONE_COUNT && this.coneHitCount === 0 && elapsedSec <= 18;
+    const perfectReward = isPerfectRun ? gameStore.getState().claimPerfectTrainingReward() : null;
+
+    this.showLuxuryResultCard(typeLabel, current, newStat, actualGain, perfectReward);
     this.input.once('pointerdown', () => this.exitTraining());
   }
 
   /**
    * Renders a soft-rounded, luxury Clubhouse result modal card instead of a sharp raw text box
    */
-  private showLuxuryResultCard(typeLabel: string, before: number, after: number, gain: number) {
+  private showLuxuryResultCard(
+    typeLabel: string,
+    before: number,
+    after: number,
+    gain: number,
+    perfectReward: { firstTime: boolean; bonusCoins: number; unlockedSecretLegend: boolean } | null = null
+  ) {
     const { width, height } = this.scale;
     const vs = this.getViewScale();
     const cx = width * 0.5;
     const cy = height * 0.5;
-    const isSuccess = gain > 0;
+    const isSuccess = gain > 0 || Boolean(perfectReward);
 
     // Soft translucent vignette backdrop
     const scrim = this.add.graphics().setDepth(2990);
@@ -1252,8 +1268,8 @@ export class TrainingScene extends Phaser.Scene {
     scrim.fillRect(0, 0, width, height);
 
     const card = this.add.container(cx, cy).setDepth(3000).setScale(0.92 * vs).setAlpha(0);
-    const cardW = 440;
-    const cardH = 266;
+    const cardW = 456;
+    const cardH = perfectReward ? 324 : 266;
     const bg = this.add.graphics();
 
     // Soft outer ambient shadow + rounded luxury dark-glass card
@@ -1261,46 +1277,62 @@ export class TrainingScene extends Phaser.Scene {
     bg.fillRoundedRect(-cardW * 0.5, -cardH * 0.5 + 8, cardW, cardH, 24);
     bg.fillStyle(0x161A24, 0.96);
     bg.fillRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 24);
-    bg.lineStyle(2, isSuccess ? 0xD4AF37 : 0x7A8294, 0.82);
+    bg.lineStyle(2, isSuccess ? 0xD4AF37 : 0x7A8294, 0.86);
     bg.strokeRoundedRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 24);
+
+    const topShift = perfectReward ? -24 : 0;
 
     // Top circular crest badge (crisp geometric emblem, zero emojis)
     bg.fillStyle(isSuccess ? 0xD4AF37 : 0x4E5768, 0.18);
-    bg.fillCircle(0, -86, 26);
+    bg.fillCircle(0, -86 + topShift, 26);
     bg.lineStyle(1.8, isSuccess ? 0xE5C675 : 0x8F98AA, 0.85);
-    bg.strokeCircle(0, -86, 26);
+    bg.strokeCircle(0, -86 + topShift, 26);
     // Clean check / star emblem inside circle
     bg.lineStyle(3, isSuccess ? 0xF3D98B : 0xC8D0DE, 1);
     if (isSuccess) {
-      bg.lineBetween(-9, -85, -2, -78);
-      bg.lineBetween(-2, -78, 10, -93);
+      bg.lineBetween(-9, -85 + topShift, -2, -78 + topShift);
+      bg.lineBetween(-2, -78 + topShift, 10, -93 + topShift);
     } else {
-      bg.lineBetween(0, -96, 0, -85);
-      bg.lineBetween(0, -85, 8, -81);
+      bg.lineBetween(0, -96 + topShift, 0, -85 + topShift);
+      bg.lineBetween(0, -85 + topShift, 8, -81 + topShift);
     }
 
     // Inner rounded stat summary panel
     bg.fillStyle(0x202636, 0.88);
-    bg.fillRoundedRect(-186, -18, 372, 74, 16);
+    bg.fillRoundedRect(-192, -18 + topShift, 384, 74, 16);
     bg.lineStyle(1, 0xD4AF37, 0.25);
-    bg.strokeRoundedRect(-186, -18, 372, 74, 16);
+    bg.strokeRoundedRect(-192, -18 + topShift, 384, 74, 16);
+
+    if (perfectReward) {
+      // Gold Easter Egg reward panel
+      bg.fillStyle(0x362B14, 0.92);
+      bg.fillRoundedRect(-192, 66 + topShift, 384, 56, 14);
+      bg.lineStyle(1.4, 0xF2D27A, 0.85);
+      bg.strokeRoundedRect(-192, 66 + topShift, 384, 56, 14);
+    }
 
     // Soft rounded CTA pill button at bottom
+    const ctaY = perfectReward ? 110 : 74;
     bg.fillStyle(0xB89B68, 1);
-    bg.fillRoundedRect(-130, 74, 260, 40, 20);
+    bg.fillRoundedRect(-130, ctaY, 260, 40, 20);
     card.add(bg);
 
-    const titleTxt = this.add.text(0, -42, isSuccess ? '3D 콘 드리블 완주 성공!' : '훈련 종료', {
+    const titleTextStr = perfectReward
+      ? 'PERFECT! 전설의 드리블러 달성'
+      : isSuccess
+      ? '3D 콘 드리블 완주 성공!'
+      : '훈련 종료';
+    const titleTxt = this.add.text(0, -42 + topShift, titleTextStr, {
       fontFamily: 'Pretendard, sans-serif',
-      fontSize: '21px',
+      fontSize: '20px',
       fontStyle: 'bold',
       color: isSuccess ? '#F5DF9E' : '#EAECEF',
       resolution: 2,
     }).setOrigin(0.5);
 
-    const courseTxt = this.add.text(0, 4, `드리블 돌파   ${this.passedCount} / ${TRAINING_CONE_COUNT} 코스`, {
+    const courseTxt = this.add.text(0, 4 + topShift, `드리블 돌파   ${this.passedCount} / ${TRAINING_CONE_COUNT} 코스  (충돌 ${this.coneHitCount}회)`, {
       fontFamily: 'Pretendard, sans-serif',
-      fontSize: '14.5px',
+      fontSize: '14px',
       fontStyle: 'bold',
       color: '#D5DCE6',
       resolution: 2,
@@ -1309,15 +1341,15 @@ export class TrainingScene extends Phaser.Scene {
     const statLine = isSuccess
       ? `${typeLabel}   ${before}  →  ${after}  (+${gain})`
       : '스탯 변동 없음 (4코스 이상 돌파 시 +1)';
-    const statTxt = this.add.text(0, 32, statLine, {
+    const statTxt = this.add.text(0, 32 + topShift, statLine, {
       fontFamily: 'Pretendard, sans-serif',
-      fontSize: '15.5px',
+      fontSize: '15px',
       fontStyle: 'bold',
       color: isSuccess ? '#6EE7A8' : '#9AA4B4',
       resolution: 2,
     }).setOrigin(0.5);
 
-    const ctaTxt = this.add.text(0, 94, '메뉴로 돌아가기  (ESC / 클릭)', {
+    const ctaTxt = this.add.text(0, ctaY + 20, '메뉴로 돌아가기  (ESC / 클릭)', {
       fontFamily: 'Pretendard, sans-serif',
       fontSize: '13.5px',
       fontStyle: 'bold',
@@ -1326,6 +1358,28 @@ export class TrainingScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     card.add([titleTxt, courseTxt, statTxt, ctaTxt]);
+
+    if (perfectReward) {
+      const rewardLine1 = `히든 칭호 [전설의 드리블러]  ·  보너스 +${perfectReward.bonusCoins} C`;
+      const rewardLine2 = perfectReward.unlockedSecretLegend
+        ? '시크릿 레전드 [디에고 마라도나] 영입 해금!'
+        : '콘 노터치 초고속 완주 보너스 지급 완료';
+      const eeTxt1 = this.add.text(0, 84 + topShift, rewardLine1, {
+        fontFamily: 'Pretendard, sans-serif',
+        fontSize: '13.5px',
+        fontStyle: 'bold',
+        color: '#FFE699',
+        resolution: 2,
+      }).setOrigin(0.5);
+      const eeTxt2 = this.add.text(0, 105 + topShift, rewardLine2, {
+        fontFamily: 'Pretendard, sans-serif',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#F5C451',
+        resolution: 2,
+      }).setOrigin(0.5);
+      card.add([eeTxt1, eeTxt2]);
+    }
 
     this.tweens.add({
       targets: card,

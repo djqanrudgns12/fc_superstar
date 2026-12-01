@@ -14,6 +14,9 @@ export const APP_ARENA_NAME = 'FC Superstar Arena' as const;
 export const APP_DESCRIPTION =
   '나만의 드림팀 구성, 이적시장 영입, 3D 훈련장 육성, 실시간 경기 조작 축구 게임' as const;
 
+export const APP_ICON_URL = './icons/crest-128.png' as const;
+export const APP_ICON_512_URL = './icons/icon-512.png' as const;
+
 export const APP_META = {
   name: APP_NAME,
   shortName: APP_SHORT_NAME,
@@ -22,6 +25,8 @@ export const APP_META = {
   slug: APP_SLUG,
   arenaName: APP_ARENA_NAME,
   description: APP_DESCRIPTION,
+  iconUrl: APP_ICON_URL,
+  icon512Url: APP_ICON_512_URL,
 } as const;
 
 export type AppMeta = typeof APP_META;

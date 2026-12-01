@@ -774,16 +774,71 @@ h3 { font-size: var(--font-size-lg); }
 }
 
 .home-crest {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #1F242D 0%, #2E3543 100%);
-  border: 1.5px solid var(--color-accent);
+  background: #0E131C;
+  border: 1.5px solid rgba(184, 155, 104, 0.72);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.3rem;
-  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(14, 19, 28, 0.22);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 140ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+
+.home-crest:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(184, 155, 104, 0.34);
+}
+
+.home-crest-pulse {
+  animation: crestTapPulse 240ms ease-out;
+}
+
+.home-crest-golden {
+  border-color: #F2D27A;
+  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.42), 0 4px 18px rgba(212, 175, 55, 0.48);
+}
+
+@keyframes crestTapPulse {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.9); }
+  100% { transform: scale(1.05); }
+}
+
+.easter-egg-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #7A5E2D;
+  background: rgba(184, 155, 104, 0.18);
+  border: 1px solid rgba(184, 155, 104, 0.45);
+  margin-bottom: 12px;
+}
+
+.easter-egg-icon-wrap {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(242, 210, 122, 0.28) 0%, rgba(184, 155, 104, 0.04) 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-crest-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .home-brand-sub {
@@ -836,6 +891,15 @@ h3 { font-size: var(--font-size-lg); }
   user-select: none;
 }
 
+.app-global-footer-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+  display: block;
+  border: 1px solid rgba(184, 155, 104, 0.35);
+}
+
 .app-global-footer-name {
   font-weight: 700;
   color: var(--color-action-primary);
@@ -858,14 +922,23 @@ h3 { font-size: var(--font-size-lg); }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 5px 10px 5px 7px;
   border-radius: var(--radius-small);
-  background: rgba(27, 26, 24, 0.45);
-  border: 1px solid rgba(184, 155, 104, 0.32);
+  background: rgba(27, 26, 24, 0.52);
+  border: 1px solid rgba(184, 155, 104, 0.36);
   color: #FFFCF7;
   font-size: 11px;
   letter-spacing: 0.03em;
   pointer-events: none;
+}
+
+.hud-brand-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  object-fit: cover;
+  display: block;
+  border: 1px solid rgba(184, 155, 104, 0.45);
 }
 
 .hud-brand-name {

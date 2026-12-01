@@ -36,6 +36,7 @@ export class InGameHUD {
     this.container.innerHTML = `
       <div class="hud-top-bar">
         <div class="hud-brand-badge" aria-label="${APP_META.name} ${APP_META.displayVersion}">
+          <img class="hud-brand-icon" src="${APP_META.iconUrl}" alt="" width="18" height="18" decoding="async" />
           <span class="hud-brand-name">${APP_META.name}</span>
           <span class="hud-brand-ver num">${APP_META.displayVersion}</span>
         </div>

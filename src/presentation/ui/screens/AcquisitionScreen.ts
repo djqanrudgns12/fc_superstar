@@ -95,12 +95,15 @@ export function renderAcquisitionScreen(container: HTMLElement): void {
 
   function renderList() {
     listContainer.innerHTML = '';
-    const all = gameStore.getState().allPlayers;
-    const roster = gameStore.getState().team.roster;
+    const storeState = gameStore.getState();
+    const all = storeState.allPlayers.filter((p) => !p.isSecret || storeState.secretLegendUnlocked);
+    const roster = storeState.team.roster;
 
     let targetPlayers = activeTab === 'hidden'
       ? all.filter((p) => p.isHidden && !roster.includes(p.id))
       : all.filter((p) => !p.isHidden && !roster.includes(p.id));
+
+    targetPlayers = [...targetPlayers].sort((a, b) => Number(Boolean(b.isSecret)) - Number(Boolean(a.isSecret)));
 
     if (targetPlayers.length === 0) {
       listContainer.innerHTML = '<p style="text-align:center;color:var(--color-text-muted);padding:24px;">교환 가능한 선수가 없습니다.</p>';

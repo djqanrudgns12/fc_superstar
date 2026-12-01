@@ -51,6 +51,7 @@ export class Router {
     globalFooter.className = 'app-global-footer';
     globalFooter.setAttribute('aria-label', `${APP_META.name} ${APP_META.displayVersion}`);
     globalFooter.innerHTML = `
+      <img class="app-global-footer-icon" src="${APP_META.iconUrl}" alt="" width="16" height="16" decoding="async" />
       <span class="app-global-footer-name">${APP_META.name}</span>
       <span class="app-global-footer-sep">·</span>
       <span class="app-global-footer-version num">${APP_META.displayVersion}</span>

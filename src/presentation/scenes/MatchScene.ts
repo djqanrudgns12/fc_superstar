@@ -28,7 +28,15 @@ import {
   PENALTY_AREA_WIDTH,
   CENTER_CIRCLE_RADIUS,
 } from '../../infrastructure/config/game-config';
-import { worldToIso, depthFromWorld, createBakedStadiumImage, getStadiumBackgroundHex } from './IsoUtils';
+import {
+  worldToIso,
+  depthFromWorld,
+  createBakedStadiumImage,
+  getStadiumBackgroundHex,
+  drawIsoVehicle,
+  drawIsoWalkingPedestrian,
+  STADIUM_ROADS,
+} from './IsoUtils';
 import {
   resolvePlayerVisualProfile,
   drawDetailedIsoPlayer,
@@ -96,6 +104,37 @@ interface RefereeActor {
   bodyGfx: Phaser.GameObjects.Graphics;
 }
 
+interface RoadVehicle {
+  wx: number;
+  wy: number;
+  length: number;
+  width: number;
+  heading: 'x' | 'y';
+  dirSign: 1 | -1;
+  speed: number;
+  color: number;
+  isBus: boolean;
+  isGoldenVip: boolean;
+}
+
+interface ExteriorPedestrian {
+  wx: number;
+  wy: number;
+  startWx: number;
+  startWy: number;
+  endWx: number;
+  endWy: number;
+  progress: number;
+  forward: boolean;
+  speed: number;
+  walkPhase: number;
+  shirtColor: number;
+  pantsColor: number;
+  skinColor: number;
+  hairColor: number;
+  hasScarf: boolean;
+}
+
 export class MatchScene extends Phaser.Scene {
   private initData!: MatchSceneInitData;
   private isPvPMode = false;
@@ -149,6 +188,29 @@ export class MatchScene extends Phaser.Scene {
   private ballRollAngle = 0;
   private ballSpin = 0;
   private postHitCooldownMs = 0;
+
+  // ── Easter Egg #2: Golden Ball, Flame Shot, Night Spectacle & Crowd Wave ──
+  private isGoldenBallMode = false;
+  private ballFlameActiveMs = 0;
+  private ballTrailGfx!: Phaser.GameObjects.Graphics;
+  private ballTrailPoints: { x: number; y: number; life: number }[] = [];
+
+  private isNightStadium = false;
+  private nightFxGfx!: Phaser.GameObjects.Graphics;
+  private shootingStars: { x: number; y: number; vx: number; vy: number; life: number; maxLife: number }[] = [];
+  private shootingStarCooldownMs = 3200;
+  private fireworks: { x: number; y: number; vx: number; vy: number; color: number; life: number; maxLife: number }[] = [];
+  private roadTrafficGfx!: Phaser.GameObjects.Graphics;
+  private roadVehicles: RoadVehicle[] = [];
+  private exteriorPedestrians: ExteriorPedestrian[] = [];
+
+  private crowdWaveGfx!: Phaser.GameObjects.Graphics;
+  private crowdWaveTimerMs = 0;
+  private readonly crowdWaveDurationMs = 4600;
+  private jumbotronOverrideMs = 0;
+  private userGoalStreak = 0;
+  private aiGoalStreak = 0;
+  private scorerGoalCounts: Map<string, number> = new Map();
 
   // Guaranteed Set-Piece / Kickoff Phase Progression State
   private phaseResumeTimerMs = 0;
@@ -266,6 +328,20 @@ export class MatchScene extends Phaser.Scene {
     this.fpKickAnimMs = 0;
     this.fpGkDiveMs = 0;
     this.ballRollAngle = 0;
+    this.isGoldenBallMode = Boolean(gameStore.getState().goldenBallActive);
+    this.ballFlameActiveMs = 0;
+    this.ballTrailPoints = [];
+    this.isNightStadium = gameStore.getState().stadiumTime === 'night';
+    this.shootingStars = [];
+    this.shootingStarCooldownMs = 3200;
+    this.fireworks = [];
+    this.roadVehicles = [];
+    this.exteriorPedestrians = [];
+    this.crowdWaveTimerMs = 0;
+    this.jumbotronOverrideMs = 0;
+    this.userGoalStreak = 0;
+    this.aiGoalStreak = 0;
+    this.scorerGoalCounts = new Map();
     this.linesmen = [];
     this.shotChargeP1 = 0;
     this.isChargingShotP1 = false;
@@ -295,13 +371,24 @@ export class MatchScene extends Phaser.Scene {
     // 1. Baked Single-Quad GPU Stadium & Pitch (0 per-frame CPU tessellation -> locked 60 FPS!)
     this.stadiumImage = createBakedStadiumImage(this, stadiumTime);
 
+    // 1-2. Live 3D Road Traffic & Walking Exterior Spectators (day / noon / night)
+    this.roadTrafficGfx = this.add.graphics().setDepth(-995);
+    this.initRoadTraffic();
+    this.initExteriorPedestrians();
+    this.updateRoadTraffic(0);
+
+    // 1-3. Easter Egg Visual FX Layers (Crowd Wave, Flame Ball Trail, Night Sky / Fireworks)
+    this.crowdWaveGfx = this.add.graphics().setDepth(18);
+    this.ballTrailGfx = this.add.graphics().setDepth(950);
+    this.nightFxGfx = this.add.graphics().setDepth(1950);
+
     // 2. Ball & Shadow (with fast zero-Earcut 3D sphere depth & specular highlight)
     this.ballShadow = this.add.graphics();
     this.ballShadow.fillStyle(COLORS.shadow, 0.42);
     fillFastEllipse(this.ballShadow, 0, 0, 8, 3.5, 8);
 
     this.ballGfx = this.add.graphics();
-    this.draw3DSoccerBall(this.ballGfx);
+    this.draw3DSoccerBall(this.ballGfx, this.isGoldenBallMode);
 
     // 3. Spawn Detailed Players (with faces, hairstyles, GK kits & jersey numbers)
     this.spawnTeam('user', this.initData.userLineup, this.initData.userPlayers);
@@ -767,10 +854,36 @@ export class MatchScene extends Phaser.Scene {
 
   /**
    * Draws a stylized 3D soccer ball with realistic volume, specular shine, and pentagon pattern
-   * using zero-Earcut GPU triangles
+   * using zero-Earcut GPU triangles. Supports Golden Ball Easter Egg mode!
    */
-  private draw3DSoccerBall(gfx: Phaser.GameObjects.Graphics) {
+  private draw3DSoccerBall(gfx: Phaser.GameObjects.Graphics, isGolden = false) {
     gfx.clear();
+
+    if (isGolden) {
+      // Soft golden halo
+      gfx.fillStyle(0xFFD54F, 0.28);
+      fillFastCircle(gfx, 0, 0, BALL_RADIUS + 3.2, 12);
+
+      // Deep bronze rim
+      gfx.fillStyle(0x6E4D0D, 0.96);
+      fillFastCircle(gfx, 0, 0, BALL_RADIUS + 1.0, 12);
+
+      // Gleaming metallic gold sphere
+      gfx.fillStyle(0xF6C945, 1);
+      fillFastCircle(gfx, 0, 0, BALL_RADIUS, 12);
+
+      // Engraved dark-gold pentagon seams
+      gfx.fillStyle(0x8D6314, 0.92);
+      fillFastCircle(gfx, -0.5, -0.5, 2.2, 8);
+      fillFastCircle(gfx, -3.2, 2.2, 1.4, 8);
+      fillFastCircle(gfx, 3.2, 2.2, 1.4, 8);
+      fillFastCircle(gfx, 3.0, -2.5, 1.3, 8);
+
+      // Bright champagne specular highlight
+      gfx.fillStyle(0xFFF9D6, 0.98);
+      fillFastCircle(gfx, -1.9, -2.3, 2.0, 8);
+      return;
+    }
 
     gfx.fillStyle(0x1A1A1A, 0.9);
     fillFastCircle(gfx, 0, 0, BALL_RADIUS + 0.9, 12);
@@ -1148,6 +1261,14 @@ export class MatchScene extends Phaser.Scene {
     } else {
       this.ballSpin = Phaser.Math.Clamp((actor.vy / 180) * 1.15, -1.35, 1.35);
     }
+
+    // Easter Egg #2: Full-charged shot (>= 82%) or Golden Ball triggers blazing Flame Shot!
+    if (powerRatio >= 0.82 || this.isGoldenBallMode) {
+      this.ballFlameActiveMs = 1550;
+      if (powerRatio >= 0.92) {
+        this.showSkillBanner(`[FLAME SHOT] ${actor.name} — 풀차징 불꽃 캐논 슛!`);
+      }
+    }
   }
 
   private handleP1Cross() {
@@ -1460,6 +1581,10 @@ export class MatchScene extends Phaser.Scene {
     this.ballVx = Math.cos(angle) * speed;
     this.ballVy = Math.sin(angle) * speed;
     this.ballVz = verticalBoost;
+
+    if (powerRatio >= 0.82 || this.isGoldenBallMode) {
+      this.ballFlameActiveMs = 1550;
+    }
   }
 
   private handleP2Cross() {
@@ -1686,7 +1811,9 @@ export class MatchScene extends Phaser.Scene {
         this.jumbotronScoreText.setText(`${this.userScore}  -  ${this.aiScore}`);
         const mStr = String(gameMinutes).padStart(2, '0');
         const sStr = String(gameSeconds).padStart(2, '0');
-        this.jumbotronTimerText.setText(`${mStr}:${sStr} [${this.currentHalf}H]`);
+        if (this.jumbotronOverrideMs <= 0) {
+          this.jumbotronTimerText.setText(`${mStr}:${sStr} [${this.currentHalf}H]`);
+        }
       }
 
       if (this.elapsedRealSeconds >= HALF_DURATION_SECONDS) {
@@ -1747,6 +1874,10 @@ export class MatchScene extends Phaser.Scene {
 
     // 8. Render Positions, 3D Running Bounce & Depth Sort
     this.renderEntities(delta);
+
+    // 8-2. Exterior Asphalt Road Traffic (all times of day) & Easter Egg Visual Effects
+    this.updateRoadTraffic(delta);
+    this.updateEasterEggEffects(delta);
 
     // 9. Update Radar Minimap — throttled to ~5Hz
     this.radarUpdateAccumulator += delta;
@@ -2543,6 +2674,8 @@ export class MatchScene extends Phaser.Scene {
     });
 
     // ── Left Goal (User's goal) ──
+    this.onGoalEasterEggs('ai', isOwnGoal ? null : this.lastTouchActor);
+
     if (this.aiScore >= 5) {
       const endMsg = this.isPvPMode ? '5점 선취! 2P 승리!' : '5점 선취! 상대팀 승리!';
       this.setRefereeSignal('whistle', 2400, true);
@@ -2588,6 +2721,8 @@ export class MatchScene extends Phaser.Scene {
     });
 
     // 5-Goal First-to-Win Rule (5점 선취 즉시 승리)
+    this.onGoalEasterEggs('user', isOwnGoal ? null : this.lastTouchActor);
+
     if (this.userScore >= 5) {
       const endMsg = this.isPvPMode ? '5점 선취! 1P 승리!' : '5점 선취! 우리 팀 승리!';
       this.setRefereeSignal('whistle', 2400, true);
@@ -2964,6 +3099,529 @@ export class MatchScene extends Phaser.Scene {
     const by = ry + (this.ballWy / PITCH_HEIGHT) * rh;
     this.radarGfx.fillStyle(0xffffff, 1);
     fillFastCircle(this.radarGfx, bx, by, 3.2 * s, 8);
+  }
+
+  // ================================================================
+  // EASTER EGG #2 — Golden Ball, Flame Shot, Night Spectacle & Crowd Wave
+  // ================================================================
+
+  private onGoalEasterEggs(scoringTeam: 'user' | 'ai', scorer: MatchActor | null) {
+    if (scoringTeam === 'user') {
+      this.userGoalStreak++;
+      this.aiGoalStreak = 0;
+    } else {
+      this.aiGoalStreak++;
+      this.userGoalStreak = 0;
+    }
+
+    // Track per-player goals for Hat-Trick detection
+    let playerGoals = 0;
+    if (scorer && scorer.team === scoringTeam) {
+      playerGoals = (this.scorerGoalCounts.get(scorer.id) || 0) + 1;
+      this.scorerGoalCounts.set(scorer.id, playerGoals);
+    }
+
+    // Night Stadium Fireworks on every goal!
+    if (this.isNightStadium) {
+      this.launchFireworksBurst(3);
+    }
+
+    const isPerfectShutout =
+      (this.userScore >= 5 && this.aiScore === 0) || (this.aiScore >= 5 && this.userScore === 0);
+    const isHatTrick = playerGoals === 3;
+    const isTripleStreak = this.userGoalStreak === 3 || this.aiGoalStreak === 3;
+
+    if (isPerfectShutout) {
+      this.triggerCrowdWave();
+      this.launchFireworksBurst(5);
+      const unlockedSecret = this.userScore >= 5 && this.aiScore === 0
+        ? gameStore.getState().unlockSecretLegend()
+        : false;
+      this.setJumbotronSpecialText(
+        unlockedSecret ? 'SECRET LEGEND UNLOCKED' : 'PERFECT 5-0 SHUTOUT',
+        unlockedSecret ? 'DIEGO MARADONA' : 'CROWD WAVE CELEBRATION',
+        5000
+      );
+      this.showSkillBanner(
+        unlockedSecret
+          ? '[SECRET] 5:0 무실점 완승! 시크릿 레전드 [디에고 마라도나]가 해금되었습니다!'
+          : '[SPECIAL] 5:0 완벽한 무실점 완승! 관중석 파도타기 세리머니!'
+      );
+      return;
+    }
+
+    if (isHatTrick && scorer) {
+      this.activateGoldenBallMode();
+      this.triggerCrowdWave();
+      this.launchFireworksBurst(4);
+      this.setJumbotronSpecialText(`HAT-TRICK : ${scorer.name}`, 'GOLDEN BALL UNLOCKED', 4600);
+      this.showSkillBanner(`[HAT-TRICK] ${scorer.name} 해트트릭 달성! 관중석 파도타기 & 황금 축구공 발동!`);
+      return;
+    }
+
+    if (isTripleStreak) {
+      this.activateGoldenBallMode();
+      this.triggerCrowdWave();
+      this.setJumbotronSpecialText('3 GOALS IN A ROW', 'GOLDEN BALL & FLAME SHOT', 4200);
+      this.showSkillBanner('[STREAK] 3연속 득점 폭발! 황금 축구공 & 불꽃 슛 모드 발동!');
+    }
+  }
+
+  private activateGoldenBallMode() {
+    if (!this.isGoldenBallMode) {
+      this.isGoldenBallMode = true;
+      this.draw3DSoccerBall(this.ballGfx, true);
+    }
+  }
+
+  private triggerCrowdWave() {
+    this.crowdWaveTimerMs = this.crowdWaveDurationMs;
+  }
+
+  private setJumbotronSpecialText(title: string, sub: string, durationMs: number) {
+    this.jumbotronOverrideMs = durationMs;
+    if (this.jumbotronTitleText) {
+      this.jumbotronTitleText.setText(title);
+      this.jumbotronTitleText.setColor('#FFD86B');
+      this.tweens.killTweensOf(this.jumbotronTitleText);
+      this.tweens.add({
+        targets: this.jumbotronTitleText,
+        scale: { from: 1.0, to: 1.18 },
+        duration: 280,
+        yoyo: true,
+        repeat: 2,
+      });
+    }
+    if (this.jumbotronTimerText) {
+      this.jumbotronTimerText.setText(sub);
+      this.jumbotronTimerText.setColor('#FFF0B8');
+    }
+  }
+
+  private launchFireworksBurst(count: number) {
+    const palette = [0xFFD54F, 0xFF7B54, 0x5EEAD4, 0x93C5FD, 0xF9A8D4, 0xFFF7D6];
+    const anchors = [
+      worldToIso(PITCH_HALF_W - 260, -250),
+      worldToIso(PITCH_HALF_W, -270),
+      worldToIso(PITCH_HALF_W + 260, -250),
+      worldToIso(PITCH_WIDTH + 210, PITCH_HALF_H - 120),
+      worldToIso(-210, PITCH_HALF_H - 120),
+    ];
+
+    for (let b = 0; b < count; b++) {
+      const origin = anchors[b % anchors.length];
+      const cx = origin.x + (Math.random() - 0.5) * 140;
+      const cy = origin.y - 35 - Math.random() * 75;
+      const color = palette[Math.floor(Math.random() * palette.length)];
+      const sparks = 18;
+      for (let i = 0; i < sparks; i++) {
+        const ang = (Math.PI * 2 * i) / sparks + (Math.random() - 0.5) * 0.18;
+        const spd = 75 + Math.random() * 115;
+        this.fireworks.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 20,
+          color,
+          life: 1050 + Math.random() * 350,
+          maxLife: 1400,
+        });
+      }
+    }
+  }
+
+  private updateEasterEggEffects(delta: number) {
+    const dt = delta / 1000;
+
+    // 1. Jumbotron Special Marquee Timer Restore
+    if (this.jumbotronOverrideMs > 0) {
+      this.jumbotronOverrideMs -= delta;
+      if (this.jumbotronOverrideMs <= 0) {
+        this.jumbotronOverrideMs = 0;
+        if (this.jumbotronTitleText) {
+          this.jumbotronTitleText.setText(APP_META.arenaName.toUpperCase());
+          this.jumbotronTitleText.setColor('#B89B68');
+          this.jumbotronTitleText.setScale(1);
+        }
+        if (this.jumbotronTimerText) {
+          this.jumbotronTimerText.setColor('#4CD964');
+        }
+      }
+    }
+
+    // 2. Flame Shot & Golden Ball Comet Trail
+    this.ballTrailGfx.clear();
+    if (this.ballFlameActiveMs > 0) {
+      this.ballFlameActiveMs = Math.max(0, this.ballFlameActiveMs - delta);
+    }
+    const ballSpeed = Math.hypot(this.ballVx, this.ballVy);
+    const shouldEmitTrail =
+      !this.ballOwner &&
+      ballSpeed > 260 &&
+      (this.ballFlameActiveMs > 0 || (this.isGoldenBallMode && ballSpeed > 340));
+
+    if (shouldEmitTrail) {
+      const bIso = worldToIso(this.ballWx, this.ballWy);
+      this.ballTrailPoints.push({
+        x: bIso.x,
+        y: bIso.y - this.ballWz * 0.9,
+        life: 320,
+      });
+      if (this.ballTrailPoints.length > 16) {
+        this.ballTrailPoints.shift();
+      }
+    }
+
+    for (let i = this.ballTrailPoints.length - 1; i >= 0; i--) {
+      const pt = this.ballTrailPoints[i];
+      pt.life -= delta;
+      if (pt.life <= 0) {
+        this.ballTrailPoints.splice(i, 1);
+        continue;
+      }
+      const ratio = pt.life / 320;
+      const r = 2.2 + ratio * 6.8;
+      // Outer flame orange-red glow
+      this.ballTrailGfx.fillStyle(this.ballFlameActiveMs > 0 ? 0xFF5A1F : 0xD4AF37, ratio * 0.42);
+      fillFastCircle(this.ballTrailGfx, pt.x, pt.y, r * 1.35, 8);
+      // Inner molten gold core
+      this.ballTrailGfx.fillStyle(this.ballFlameActiveMs > 0 ? 0xFFD95A : 0xFFF3B0, ratio * 0.78);
+      fillFastCircle(this.ballTrailGfx, pt.x, pt.y, r * 0.72, 8);
+    }
+
+    // 3. Crowd Wave (관중석 파도타기) around all 4 stadium stands
+    this.crowdWaveGfx.clear();
+    if (this.crowdWaveTimerMs > 0) {
+      this.crowdWaveTimerMs = Math.max(0, this.crowdWaveTimerMs - delta);
+      const progress = 1 - this.crowdWaveTimerMs / this.crowdWaveDurationMs;
+      // 2 full laps around the stadium perimeter
+      const lapPhase = (progress * 2) % 1;
+      const totalSegments = 48;
+
+      for (let i = 0; i < totalSegments; i++) {
+        const segT = i / totalSegments;
+        let d = Math.abs(segT - lapPhase);
+        if (d > 0.5) d = 1 - d;
+        if (d > 0.14) continue;
+
+        const intensity = 1 - d / 0.14;
+        const lift = Math.sin(intensity * Math.PI) * 16;
+
+        // Perimeter coordinates along North -> East -> South -> West stands
+        let wx = 0;
+        let wy = 0;
+        if (segT < 0.25) {
+          const u = segT / 0.25;
+          wx = u * PITCH_WIDTH;
+          wy = -115;
+        } else if (segT < 0.5) {
+          const u = (segT - 0.25) / 0.25;
+          wx = PITCH_WIDTH + 115;
+          wy = u * PITCH_HEIGHT;
+        } else if (segT < 0.75) {
+          const u = (segT - 0.5) / 0.25;
+          wx = (1 - u) * PITCH_WIDTH;
+          wy = PITCH_HEIGHT + 115;
+        } else {
+          const u = (segT - 0.75) / 0.25;
+          wx = -115;
+          wy = (1 - u) * PITCH_HEIGHT;
+        }
+
+        const iso = worldToIso(wx, wy);
+        this.crowdWaveGfx.fillStyle(0xFFD966, intensity * 0.55);
+        fillFastCircle(this.crowdWaveGfx, iso.x, iso.y - lift, 7 + intensity * 6, 8);
+        this.crowdWaveGfx.fillStyle(0xFFFDF2, intensity * 0.85);
+        fillFastCircle(this.crowdWaveGfx, iso.x, iso.y - lift - 3, 3.2 + intensity * 2.5, 8);
+      }
+    }
+
+    // 4. Night Stadium Spectacle: Shooting Stars + Golden VIP Team Bus + Fireworks
+    this.nightFxGfx.clear();
+
+    if (this.isNightStadium) {
+      // 4-1. Periodic Shooting Stars across the night sky backdrop
+      this.shootingStarCooldownMs -= delta;
+      if (this.shootingStarCooldownMs <= 0) {
+        this.shootingStarCooldownMs = 4500 + Math.random() * 4500;
+        const startX = -780 + Math.random() * 1100;
+        const startY = -520 + Math.random() * 220;
+        this.shootingStars.push({
+          x: startX,
+          y: startY,
+          vx: 420 + Math.random() * 180,
+          vy: 150 + Math.random() * 90,
+          life: 680,
+          maxLife: 680,
+        });
+      }
+
+      for (let i = this.shootingStars.length - 1; i >= 0; i--) {
+        const s = this.shootingStars[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.life -= delta;
+        if (s.life <= 0) {
+          this.shootingStars.splice(i, 1);
+          continue;
+        }
+        const a = Math.min(1, s.life / s.maxLife);
+        this.nightFxGfx.lineStyle(2.2, 0xFFF3C4, a * 0.85);
+        this.nightFxGfx.lineBetween(s.x, s.y, s.x - s.vx * 0.085, s.y - s.vy * 0.085);
+        this.nightFxGfx.fillStyle(0xFFFFFF, a);
+        fillFastCircle(this.nightFxGfx, s.x, s.y, 2.4, 8);
+      }
+    }
+
+    // 4-2. Stadium Fireworks particles (Night goals & 5:0 Shutouts)
+    for (let i = this.fireworks.length - 1; i >= 0; i--) {
+      const f = this.fireworks[i];
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vy += 110 * dt; // gentle gravity arc
+      f.vx *= 0.985;
+      f.life -= delta;
+      if (f.life <= 0) {
+        this.fireworks.splice(i, 1);
+        continue;
+      }
+      const a = Math.max(0, Math.min(1, f.life / f.maxLife));
+      this.nightFxGfx.fillStyle(f.color, a);
+      fillFastCircle(this.nightFxGfx, f.x, f.y, 1.6 + a * 2.4, 8);
+    }
+  }
+
+  /**
+   * Populates cars and team buses strictly inside the 4 asphalt avenue lanes
+   * surrounding the stadium block (active across 낮 / 정오 / 밤).
+   */
+  private initRoadTraffic() {
+    const { nRoadY, sRoadY, wRoadX, eRoadX } = STADIUM_ROADS;
+    this.roadVehicles = [
+      // North Ave — Eastbound asphalt lane (wy = nRoadY + 112 = -498, dir = +1)
+      {
+        wx: -120,
+        wy: nRoadY + 112,
+        length: 124,
+        width: 34,
+        heading: 'x',
+        dirSign: 1,
+        speed: 82,
+        color: this.isNightStadium ? 0xD4AF37 : 0x1E3A5F,
+        isBus: true,
+        isGoldenVip: this.isNightStadium,
+      },
+      { wx: 620, wy: nRoadY + 112, length: 56, width: 26, heading: 'x', dirSign: 1, speed: 82, color: 0xD8DCE2, isBus: false, isGoldenVip: false },
+      { wx: 1480, wy: nRoadY + 112, length: 56, width: 26, heading: 'x', dirSign: 1, speed: 82, color: 0xC94038, isBus: false, isGoldenVip: false },
+
+      // North Ave — Westbound asphalt lane (wy = nRoadY + 38 = -572, dir = -1)
+      { wx: 180, wy: nRoadY + 38, length: 56, width: 26, heading: 'x', dirSign: -1, speed: 98, color: 0x2E5B8E, isBus: false, isGoldenVip: false },
+      { wx: 960, wy: nRoadY + 38, length: 56, width: 26, heading: 'x', dirSign: -1, speed: 98, color: 0x525864, isBus: false, isGoldenVip: false },
+      { wx: 1820, wy: nRoadY + 38, length: 56, width: 26, heading: 'x', dirSign: -1, speed: 98, color: 0xE2C15A, isBus: false, isGoldenVip: false },
+
+      // South Ave — Eastbound asphalt lane (wy = sRoadY + 38 = 1498, dir = +1)
+      { wx: 140, wy: sRoadY + 38, length: 118, width: 34, heading: 'x', dirSign: 1, speed: 80, color: 0x7A2424, isBus: true, isGoldenVip: false },
+      { wx: 860, wy: sRoadY + 38, length: 56, width: 26, heading: 'x', dirSign: 1, speed: 80, color: 0xE2C15A, isBus: false, isGoldenVip: false },
+      { wx: 1740, wy: sRoadY + 38, length: 56, width: 26, heading: 'x', dirSign: 1, speed: 80, color: 0xC94038, isBus: false, isGoldenVip: false },
+
+      // South Ave — Westbound asphalt lane (wy = sRoadY + 112 = 1572, dir = -1)
+      { wx: -180, wy: sRoadY + 112, length: 56, width: 26, heading: 'x', dirSign: -1, speed: 104, color: 0x3C7A57, isBus: false, isGoldenVip: false },
+      { wx: 560, wy: sRoadY + 112, length: 56, width: 26, heading: 'x', dirSign: -1, speed: 104, color: 0xD8DCE2, isBus: false, isGoldenVip: false },
+      { wx: 1420, wy: sRoadY + 112, length: 56, width: 26, heading: 'x', dirSign: -1, speed: 104, color: 0x2E5B8E, isBus: false, isGoldenVip: false },
+
+      // West Ave — Southbound asphalt lane (wx = wRoadX + 38 = -572, dir = +1)
+      { wx: wRoadX + 38, wy: -260, length: 56, width: 26, heading: 'y', dirSign: 1, speed: 94, color: 0xD8DCE2, isBus: false, isGoldenVip: false },
+      { wx: wRoadX + 38, wy: 680, length: 56, width: 26, heading: 'y', dirSign: 1, speed: 94, color: 0x525864, isBus: false, isGoldenVip: false },
+
+      // West Ave — Northbound asphalt lane (wx = wRoadX + 112 = -498, dir = -1)
+      { wx: wRoadX + 112, wy: 180, length: 56, width: 26, heading: 'y', dirSign: -1, speed: 92, color: 0x2E5B8E, isBus: false, isGoldenVip: false },
+      { wx: wRoadX + 112, wy: 1120, length: 56, width: 26, heading: 'y', dirSign: -1, speed: 92, color: 0xC94038, isBus: false, isGoldenVip: false },
+
+      // East Ave — Southbound asphalt lane (wx = eRoadX + 38 = 2098, dir = +1)
+      { wx: eRoadX + 38, wy: -160, length: 56, width: 26, heading: 'y', dirSign: 1, speed: 96, color: 0x3C7A57, isBus: false, isGoldenVip: false },
+      { wx: eRoadX + 38, wy: 780, length: 56, width: 26, heading: 'y', dirSign: 1, speed: 96, color: 0xD8DCE2, isBus: false, isGoldenVip: false },
+
+      // East Ave — Northbound asphalt lane (wx = eRoadX + 112 = 2172, dir = -1)
+      { wx: eRoadX + 112, wy: 220, length: 56, width: 26, heading: 'y', dirSign: -1, speed: 90, color: 0xE2C15A, isBus: false, isGoldenVip: false },
+      { wx: eRoadX + 112, wy: 1180, length: 56, width: 26, heading: 'y', dirSign: -1, speed: 90, color: 0x2E5B8E, isBus: false, isGoldenVip: false },
+    ];
+  }
+
+  /**
+   * Populates 38 animated walking fans along sidewalks, stadium concourse plazas,
+   * the Fan Park walkways, and the 4 main gate crosswalks.
+   */
+  private initExteriorPedestrians() {
+    const shirts = [0x245484, 0x2E6BE6, 0xC9302C, 0xF4F4F6, 0xD4AF37, 0x2ECC71, 0x2C3E50, 0xE67E22];
+    const pants = [0x1C2029, 0x242A36, 0x333B4A, 0x161920];
+    const skins = [0xF6D7B2, 0xEAC096, 0xD29B6E, 0x8D5A36];
+    const hairs = [0x181310, 0x2F2015, 0x5A3E28, 0xC89D46, 0x1E3A5F];
+
+    const routes: { x0: number; y0: number; x1: number; y1: number; progress: number; forward: boolean; speed: number }[] = [
+      // South Main Gate Promenade & Crosswalk (wx=478..572, wy=980<->1645)
+      { x0: 492, y0: 985, x1: 492, y1: 1645, progress: 0.14, forward: true, speed: 34 },
+      { x0: 512, y0: 985, x1: 512, y1: 1645, progress: 0.36, forward: false, speed: 31 },
+      { x0: 538, y0: 985, x1: 538, y1: 1645, progress: 0.58, forward: true, speed: 36 },
+      { x0: 558, y0: 985, x1: 558, y1: 1645, progress: 0.78, forward: false, speed: 29 },
+      { x0: 500, y0: 1410, x1: 555, y1: 1645, progress: 0.25, forward: true, speed: 33 },
+      { x0: 482, y0: 1000, x1: 565, y1: 1425, progress: 0.62, forward: false, speed: 35 },
+
+      // South Concourse Plaza & Inner Sidewalk (clear of dome y<=950 & kiosks y=1295..1337)
+      { x0: -220, y0: 1045, x1: 1280, y1: 1045, progress: 0.22, forward: true, speed: 32 },
+      { x0: -220, y0: 1062, x1: 1280, y1: 1062, progress: 0.24, forward: true, speed: 32 }, // Walking pair!
+      { x0: -180, y0: 1175, x1: 1260, y1: 1175, progress: 0.68, forward: false, speed: 38 },
+      { x0: -260, y0: 1220, x1: 590, y1: 1220, progress: 0.45, forward: true, speed: 30 },
+      { x0: 730, y0: 1235, x1: 1480, y1: 1235, progress: 0.35, forward: false, speed: 35 },
+      { x0: -360, y0: 1445, x1: 1860, y1: 1445, progress: 0.18, forward: true, speed: 40 },
+      { x0: -360, y0: 1412, x1: 1860, y1: 1412, progress: 0.55, forward: false, speed: 33 },
+      { x0: -360, y0: 1445, x1: 1860, y1: 1445, progress: 0.84, forward: false, speed: 37 },
+
+      // North Main Gate Crosswalk, Concourse Plaza & Inner Sidewalk
+      { x0: 494, y0: -648, x1: 494, y1: -288, progress: 0.28, forward: true, speed: 34 },
+      { x0: 525, y0: -648, x1: 525, y1: -288, progress: 0.72, forward: false, speed: 32 },
+      { x0: 556, y0: -648, x1: 556, y1: -288, progress: 0.51, forward: true, speed: 37 },
+      { x0: -220, y0: -335, x1: 1280, y1: -335, progress: 0.31, forward: true, speed: 34 },
+      { x0: -220, y0: -352, x1: 1280, y1: -352, progress: 0.33, forward: true, speed: 34 }, // Walking pair!
+      { x0: -360, y0: -445, x1: 1860, y1: -445, progress: 0.16, forward: false, speed: 39 },
+      { x0: -360, y0: -412, x1: 1860, y1: -412, progress: 0.64, forward: true, speed: 31 },
+      { x0: -360, y0: -445, x1: 1860, y1: -445, progress: 0.88, forward: false, speed: 35 },
+
+      // West Gate Crosswalk, Concourse Plaza & Inner Sidewalk
+      { x0: -648, y0: 318, x1: -288, y1: 318, progress: 0.35, forward: true, speed: 33 },
+      { x0: -648, y0: 362, x1: -288, y1: 362, progress: 0.75, forward: false, speed: 36 },
+      { x0: -335, y0: -210, x1: -335, y1: 920, progress: 0.25, forward: true, speed: 31 },
+      { x0: -350, y0: -210, x1: -350, y1: 920, progress: 0.72, forward: false, speed: 35 },
+      { x0: -445, y0: -330, x1: -445, y1: 1320, progress: 0.42, forward: true, speed: 38 },
+      { x0: -412, y0: -330, x1: -412, y1: 1320, progress: 0.85, forward: false, speed: 30 },
+
+      // East Gate Crosswalk, Concourse Plaza & Fan Park Fountain Walkways
+      { x0: 1350, y0: 320, x1: 2490, y1: 320, progress: 0.22, forward: true, speed: 36 },
+      { x0: 1350, y0: 358, x1: 2490, y1: 358, progress: 0.70, forward: false, speed: 34 },
+      { x0: 1540, y0: -180, x1: 1540, y1: 940, progress: 0.38, forward: true, speed: 32 },
+      { x0: 2044, y0: -280, x1: 2044, y1: 1280, progress: 0.62, forward: false, speed: 39 },
+      { x0: 2588, y0: 445, x1: 2588, y1: 748, progress: 0.40, forward: true, speed: 28 },
+      { x0: 2680, y0: 340, x1: 2850, y1: 340, progress: 0.50, forward: false, speed: 27 },
+
+      // Outer City Sidewalks flanking North & South Ring Avenues
+      { x0: -320, y0: 1636, x1: 1640, y1: 1636, progress: 0.20, forward: true, speed: 35 },
+      { x0: -320, y0: 1636, x1: 1640, y1: 1636, progress: 0.66, forward: false, speed: 31 },
+      { x0: -320, y0: -636, x1: 1640, y1: -636, progress: 0.38, forward: false, speed: 36 },
+      { x0: -320, y0: -636, x1: 1640, y1: -636, progress: 0.79, forward: true, speed: 33 },
+    ];
+
+    this.exteriorPedestrians = routes.map((r, i) => ({
+      wx: Phaser.Math.Linear(r.x0, r.x1, r.progress),
+      wy: Phaser.Math.Linear(r.y0, r.y1, r.progress),
+      startWx: r.x0,
+      startWy: r.y0,
+      endWx: r.x1,
+      endWy: r.y1,
+      progress: r.progress,
+      forward: r.forward,
+      speed: r.speed,
+      walkPhase: i * 1.37,
+      shirtColor: shirts[i % shirts.length],
+      pantsColor: pants[(i * 3) % pants.length],
+      skinColor: skins[(i * 5) % skins.length],
+      hairColor: hairs[(i * 7) % hairs.length],
+      hasScarf: i % 3 === 0,
+    }));
+  }
+
+  /**
+   * Advances and depth-sorts live 3D vehicles (strictly inside asphalt lanes) and walking
+   * exterior spectators across sidewalks, plazas & crosswalks.
+   */
+  private updateRoadTraffic(delta: number) {
+    if (!this.roadTrafficGfx) return;
+    const dt = delta / 1000;
+    const { horizMinX, horizMaxX, vertMinY, vertMaxY } = STADIUM_ROADS;
+
+    if (dt > 0) {
+      for (const v of this.roadVehicles) {
+        if (v.heading === 'x') {
+          v.wx += v.dirSign * v.speed * dt;
+          if (v.dirSign > 0 && v.wx > horizMaxX) v.wx = horizMinX;
+          else if (v.dirSign < 0 && v.wx < horizMinX) v.wx = horizMaxX;
+        } else {
+          v.wy += v.dirSign * v.speed * dt;
+          if (v.dirSign > 0 && v.wy > vertMaxY) v.wy = vertMinY;
+          else if (v.dirSign < 0 && v.wy < vertMinY) v.wy = vertMaxY;
+        }
+      }
+
+      for (const ped of this.exteriorPedestrians) {
+        const dx = ped.endWx - ped.startWx;
+        const dy = ped.endWy - ped.startWy;
+        const segLen = Math.hypot(dx, dy) || 1;
+        const step = (ped.speed * dt) / segLen;
+        ped.progress += ped.forward ? step : -step;
+        if (ped.progress >= 1) {
+          ped.progress = 1;
+          ped.forward = false;
+        } else if (ped.progress <= 0) {
+          ped.progress = 0;
+          ped.forward = true;
+        }
+        ped.wx = ped.startWx + dx * ped.progress;
+        ped.wy = ped.startWy + dy * ped.progress;
+        ped.walkPhase += dt * (ped.speed * 0.24);
+      }
+    }
+
+    const drawList: { sortKey: number; draw: () => void }[] = [];
+
+    for (const v of this.roadVehicles) {
+      drawList.push({
+        sortKey: v.wx + v.wy,
+        draw: () =>
+          drawIsoVehicle(
+            this.roadTrafficGfx,
+            v.wx,
+            v.wy,
+            v.length,
+            v.width,
+            v.heading,
+            v.dirSign,
+            v.color,
+            v.isBus,
+            { isNight: this.isNightStadium, isGolden: v.isGoldenVip }
+          ),
+      });
+    }
+
+    for (const ped of this.exteriorPedestrians) {
+      const segDx = ped.endWx - ped.startWx;
+      const segDy = ped.endWy - ped.startWy;
+      const segLen = Math.hypot(segDx, segDy) || 1;
+      const sign = ped.forward ? 1 : -1;
+      const dirX = (segDx / segLen) * sign;
+      const dirY = (segDy / segLen) * sign;
+      drawList.push({
+        sortKey: ped.wx + ped.wy,
+        draw: () =>
+          drawIsoWalkingPedestrian(
+            this.roadTrafficGfx,
+            ped.wx,
+            ped.wy,
+            ped.walkPhase,
+            dirX,
+            dirY,
+            ped.shirtColor,
+            ped.pantsColor,
+            ped.skinColor,
+            ped.hairColor,
+            ped.hasScarf,
+            this.isNightStadium
+          ),
+      });
+    }
+
+    drawList.sort((a, b) => a.sortKey - b.sortKey);
+    this.roadTrafficGfx.clear();
+    for (const item of drawList) {
+      item.draw();
+    }
   }
 
   public setPaused(paused: boolean) {

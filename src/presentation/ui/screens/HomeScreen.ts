@@ -6,13 +6,6 @@ import type { StadiumTimeOfDay } from '../../../shared/types/index';
 
 /* ── Custom Crisp Vector SVG Icons (Replaces all system emojis) ── */
 const HOME_SVGS = {
-  crest: `
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 2L4 5.5v6c0 5.25 3.4 10 8 11.5 4.6-1.5 8-6.25 8-11.5v-6L12 2z" fill="rgba(184,155,104,0.18)" stroke="#D4AF37"/>
-      <polygon points="12,7.5 14.6,9.4 13.6,12.5 10.4,12.5 9.4,9.4" fill="#D4AF37" stroke="none"/>
-      <path d="M12 5.2v2.3M16.5 8.5l-1.9.9M15.4 14.2l-1.8-1.7M8.6 14.2l1.8-1.7M7.5 8.5l1.9.9" stroke="#E5C88D" stroke-width="1.3"/>
-    </svg>
-  `,
   coin: `
     <svg viewBox="0 0 20 20" width="14" height="14" fill="none">
       <circle cx="10" cy="10" r="8" fill="rgba(184,155,104,0.2)" stroke="#B89B68" stroke-width="1.8"/>
@@ -108,6 +101,21 @@ const HOME_SVGS = {
       <circle cx="19.8" cy="9.4" r="0.7" fill="currentColor" stroke="none"/>
     </svg>
   `,
+  goldenBall: `
+    <svg viewBox="0 0 48 48" width="46" height="46" fill="none">
+      <defs>
+        <radialGradient id="goldBallGrad" cx="35%" cy="30%" r="68%">
+          <stop offset="0%" stop-color="#FFF5BF"/>
+          <stop offset="48%" stop-color="#E5B942"/>
+          <stop offset="100%" stop-color="#8A6112"/>
+        </radialGradient>
+      </defs>
+      <circle cx="24" cy="24" r="20" fill="url(#goldBallGrad)" stroke="#75510C" stroke-width="2"/>
+      <polygon points="24,14 31,19 28.5,27.5 19.5,27.5 17,19" fill="rgba(95,62,8,0.68)"/>
+      <path d="M24 14V4.5M31 19l9.5-3M28.5 27.5l6.5 9M19.5 27.5l-6.5 9M17 19l-9.5-3" stroke="rgba(117,81,12,0.55)" stroke-width="1.6"/>
+      <ellipse cx="17.5" cy="14" rx="4.5" ry="2.6" transform="rotate(-24 17.5 14)" fill="rgba(255,255,255,0.62)"/>
+    </svg>
+  `,
 };
 
 export function renderHomeScreen(container: HTMLElement): void {
@@ -134,7 +142,9 @@ export function renderHomeScreen(container: HTMLElement): void {
   topHeader.className = 'home-topbar';
   topHeader.innerHTML = `
     <div class="home-brand">
-      <div class="home-crest">${HOME_SVGS.crest}</div>
+      <button type="button" class="home-crest ${state.goldenBallActive ? 'home-crest-golden' : ''}" id="home-btn-crest" title="${state.goldenBallActive ? '황금 축구공 활성화 중' : APP_META.name}">
+        <img class="home-crest-img" src="${APP_META.iconUrl}" alt="${APP_META.name}" width="42" height="42" decoding="async" />
+      </button>
       <div>
         <div class="home-brand-sub">OFFICIAL CLUBHOUSE</div>
         <div class="home-brand-title-row">
@@ -146,7 +156,7 @@ export function renderHomeScreen(container: HTMLElement): void {
     <div class="home-wallet">
       <div class="home-wallet-chip" title="보유 코인">
         <span class="home-wallet-icon">${HOME_SVGS.coin}</span>
-        <span class="num">${formatCoins(team.coins)}</span>
+        <span class="num" id="home-wallet-coins-val">${formatCoins(team.coins)}</span>
       </div>
       <div class="home-wallet-chip home-wallet-ap" title="선수 획득도 (10 달성 시 영입 가능)">
         <span class="home-wallet-icon">${HOME_SVGS.star}</span>
@@ -163,6 +173,74 @@ export function renderHomeScreen(container: HTMLElement): void {
     </div>
   `;
   wrapper.appendChild(topHeader);
+
+  // ── Easter Egg #1: Rapid-tap Club Crest (7 taps) -> Secret Owner Fund + Golden Ball ──
+  let crestTapCount = 0;
+  let crestLastTapAt = 0;
+  const crestBtn = topHeader.querySelector('#home-btn-crest') as HTMLButtonElement | null;
+  crestBtn?.addEventListener('click', () => {
+    const now = Date.now();
+    if (now - crestLastTapAt > 1600) {
+      crestTapCount = 0;
+    }
+    crestLastTapAt = now;
+    crestTapCount++;
+
+    crestBtn.classList.remove('home-crest-pulse');
+    void crestBtn.offsetWidth;
+    crestBtn.classList.add('home-crest-pulse');
+
+    if (crestTapCount === 5) {
+      showToast('엠블럼에서 은은한 황금빛이 감돕니다...', 'warning');
+      return;
+    }
+
+    if (crestTapCount >= 7) {
+      crestTapCount = 0;
+      const res = gameStore.getState().triggerCrestEasterEgg();
+      crestBtn.classList.toggle('home-crest-golden', res.goldenBallActive);
+      crestBtn.title = res.goldenBallActive ? '황금 축구공 활성화 중' : APP_META.name;
+
+      const coinValEl = topHeader.querySelector('#home-wallet-coins-val');
+      if (coinValEl) {
+        coinValEl.textContent = formatCoins(gameStore.getState().team.coins);
+      }
+
+      if (res.firstUnlock) {
+        showEasterEggModal(res.bonusCoins);
+      } else if (res.goldenBallActive) {
+        showToast('[이스터에그] 황금 축구공 & 불꽃 슛 모드가 활성화되었습니다!', 'success');
+      } else {
+        showToast('황금 축구공 모드가 비활성화되었습니다. (기본 매치볼 사용)', 'warning');
+      }
+    }
+  });
+
+  function showEasterEggModal(bonusCoins: number) {
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    modal.innerHTML = `
+      <div class="modal-content" style="max-width:420px;text-align:center;">
+        <div class="easter-egg-badge">SECRET OWNER EASTER EGG</div>
+        <div class="easter-egg-icon-wrap">${HOME_SVGS.goldenBall}</div>
+        <div class="modal-title" style="margin-bottom:8px;">시크릿 구단주 모드 해금!</div>
+        <p style="font-size:13.5px;color:var(--color-text-muted);line-height:1.6;margin-bottom:16px;">
+          클럽 엠블럼에 숨겨진 비밀을 발견하셨습니다.<br/>
+          <strong>비밀 운영 자금 +${formatCoins(bonusCoins)} C</strong>가 지급되었으며,<br/>
+          경기장에서 <strong>황금 축구공 &amp; 불꽃 슛</strong> 연출이 활성화됩니다.
+        </p>
+        <div style="font-size:11.5px;color:#7A5E2D;background:rgba(184,155,104,0.14);border:1px solid rgba(184,155,104,0.35);border-radius:12px;padding:9px 12px;margin-bottom:18px;">
+          TIP: 엠블럼을 다시 7번 연타하면 황금 축구공을 언제든 켜고 끌 수 있습니다.
+        </div>
+        <button type="button" class="btn btn-accent btn-block" id="close-easter-egg-modal">확인</button>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector('#close-easter-egg-modal')?.addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.remove();
+    });
+  }
 
   topHeader.querySelector('#home-btn-local-db')?.addEventListener('click', () => {
     void showLocalDbModal();

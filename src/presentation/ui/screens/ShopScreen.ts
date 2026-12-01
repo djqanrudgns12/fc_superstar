@@ -93,14 +93,19 @@ export function renderShopScreen(container: HTMLElement): void {
 
   function renderPlayerList() {
     listContainer.innerHTML = '';
-    const currentTeam = gameStore.getState().team;
+    const storeState = gameStore.getState();
+    const currentTeam = storeState.team;
+    const secretUnlocked = storeState.secretLegendUnlocked;
 
-    let players = gameStore.getState().allPlayers;
+    let players = storeState.allPlayers.filter((p) => !p.isSecret || secretUnlocked);
     if (activeFilter === 'hidden') {
       players = players.filter((p) => p.isHidden);
     } else if (activeFilter !== 'all') {
-      players = players.filter((p) => p.grade === activeFilter && !p.isHidden);
+      players = players.filter((p) => p.grade === activeFilter && (!p.isHidden || (p.isSecret && secretUnlocked)));
     }
+
+    // Put unlocked Secret Legend at the very top so the player spots them immediately!
+    players = [...players].sort((a, b) => Number(Boolean(b.isSecret)) - Number(Boolean(a.isSecret)));
 
     if (players.length === 0) {
       listContainer.innerHTML = '<p style="text-align:center;color:var(--color-text-muted);padding:24px;">조건에 맞는 선수가 없습니다.</p>';
@@ -109,15 +114,16 @@ export function renderShopScreen(container: HTMLElement): void {
 
     for (const player of players) {
       const isOwned = currentTeam.roster.includes(player.id);
+      const isBuyableSecret = Boolean(player.isSecret && secretUnlocked && player.shopPrice !== null);
       const canAfford = player.shopPrice !== null && currentTeam.coins >= player.shopPrice;
 
-      let btnText = '영입';
+      let btnText = isBuyableSecret ? '시크릿 영입' : '영입';
       let disabled = false;
       let disabledReason = '';
 
       if (isOwned) {
         btnText = '';
-      } else if (player.isHidden) {
+      } else if (player.isHidden && !isBuyableSecret) {
         btnText = '비매품';
         disabled = true;
         disabledReason = '선수 획득도 10개로만 교환할 수 있는 특별 선수입니다.';
@@ -127,7 +133,7 @@ export function renderShopScreen(container: HTMLElement): void {
       }
 
       const card = createPlayerCard(player, {
-        showPrice: !isOwned && !player.isHidden,
+        showPrice: !isOwned && (!player.isHidden || isBuyableSecret),
         actionButtonText: isOwned ? undefined : btnText,
         isOwned,
         isActionDisabled: disabled,

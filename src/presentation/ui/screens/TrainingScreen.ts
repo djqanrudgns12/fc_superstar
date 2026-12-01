@@ -26,8 +26,16 @@ export function renderTrainingScreen(container: HTMLElement): void {
   const backBtn = createBackButton('홈으로', () => gameStore.getState().navigate('home'));
   container.appendChild(backBtn);
 
-  // Header
-  const header = createSectionHeader('훈련장 (스탯 강화)');
+  // Header (with Legend Dribbler hidden title pill if unlocked!)
+  let titleBadgeEl: HTMLElement | undefined;
+  if (gameStore.getState().legendDribblerUnlocked) {
+    titleBadgeEl = document.createElement('span');
+    titleBadgeEl.className = 'home-version-pill';
+    titleBadgeEl.style.padding = '4px 10px';
+    titleBadgeEl.style.fontSize = '11px';
+    titleBadgeEl.textContent = '전설의 드리블러';
+  }
+  const header = createSectionHeader('훈련장 (스탯 강화)', titleBadgeEl);
   container.appendChild(header);
 
   // Description Card

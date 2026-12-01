@@ -51,6 +51,10 @@ export interface PersistedGameData {
   matchHistory: MatchRecord[];
   trainingHistory: TrainingSession[];
   stadiumTime?: StadiumTimeOfDay;
+  goldenBallUnlocked?: boolean;
+  goldenBallActive?: boolean;
+  legendDribblerUnlocked?: boolean;
+  secretLegendUnlocked?: boolean;
 }
 
 export interface StorageEnvelope {

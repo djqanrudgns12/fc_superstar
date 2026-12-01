@@ -33,6 +33,7 @@ export interface Player {
   grade: Grade;
   position: Position;
   isHidden: boolean;
+  isSecret?: boolean;
   shopPrice: number | null;   // null = 비매품
   stats: PlayerStats;
   specialAbility: string | null;
@@ -124,6 +125,10 @@ export interface GameState {
   matchHistory: MatchRecord[];
   trainingHistory: TrainingSession[];
   stadiumTime: StadiumTimeOfDay;
+  goldenBallUnlocked: boolean;
+  goldenBallActive: boolean;
+  legendDribblerUnlocked: boolean;
+  secretLegendUnlocked: boolean;
   currentScreen: GameScreen;
   isInitialized: boolean;
 }

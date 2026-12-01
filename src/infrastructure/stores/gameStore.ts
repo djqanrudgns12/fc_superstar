@@ -216,6 +216,12 @@ function createAllPlayers(): Player[] {
       specialAbility: '양발잡이', specialAbilityDesc: '축구 황제의 완벽한 양발 피니시 — 구석을 찌르는 정밀 슈팅',
     },
     {
+      id: 'p_secret_maradona', name: '디에고 마라도나', grade: 1 as Grade, position: 'CAM' as const,
+      isHidden: true, isSecret: true, shopPrice: 1200,
+      stats: { speed: 94, shooting: 95, passing: 96, dribbling: 99, defense: 45, physical: 76, strength: 74, stamina: 88, goalkeeping: 10 },
+      specialAbility: '신의 드리블', specialAbilityDesc: '[SECRET] 노터치 퍼펙트 훈련·5:0 완승·엠블럼 비밀 해금 시 영입 가능한 전설',
+    },
+    {
       id: 'p_zidane', name: '지네딘 지단', grade: 1 as Grade, position: 'CAM' as const,
       isHidden: true, shopPrice: null,
       stats: { speed: 84, shooting: 90, passing: 96, dribbling: 97, defense: 66, physical: 85, strength: 84, stamina: 86, goalkeeping: 10 },
@@ -510,6 +516,9 @@ export interface GameActions {
   recordTraining: (session: TrainingSession) => void;
   applyTrainingResult: (playerId: string, type: TrainingType, gain: number) => void;
   setStadiumTime: (time: StadiumTimeOfDay) => void;
+  triggerCrestEasterEgg: () => { firstUnlock: boolean; goldenBallActive: boolean; bonusCoins: number };
+  claimPerfectTrainingReward: () => { firstTime: boolean; bonusCoins: number; unlockedSecretLegend: boolean };
+  unlockSecretLegend: () => boolean;
   getPlayer: (playerId: string) => Player | undefined;
   getOwnedPlayers: () => Player[];
   getTeamOverall: () => number;
@@ -533,6 +542,10 @@ function extractPersistedData(state: GameState): PersistedGameData {
     allPlayers: state.allPlayers,
     shopCatalog: state.shopCatalog,
     stadiumTime: state.stadiumTime,
+    goldenBallUnlocked: state.goldenBallUnlocked,
+    goldenBallActive: state.goldenBallActive,
+    legendDribblerUnlocked: state.legendDribblerUnlocked,
+    secretLegendUnlocked: state.secretLegendUnlocked,
   };
 }
 
@@ -602,6 +615,10 @@ function reconcileSavedState(saved: PersistedGameData): PersistedGameData {
     matchHistory: saved.matchHistory || [],
     trainingHistory: saved.trainingHistory || [],
     stadiumTime: validTime,
+    goldenBallUnlocked: Boolean(saved.goldenBallUnlocked),
+    goldenBallActive: Boolean(saved.goldenBallActive),
+    legendDribblerUnlocked: Boolean(saved.legendDribblerUnlocked),
+    secretLegendUnlocked: Boolean(saved.secretLegendUnlocked),
   };
 }
 
@@ -638,6 +655,10 @@ function buildFreshGameData(): PersistedGameData {
     matchHistory: [],
     trainingHistory: [],
     stadiumTime: 'day',
+    goldenBallUnlocked: false,
+    goldenBallActive: false,
+    legendDribblerUnlocked: false,
+    secretLegendUnlocked: false,
   };
 }
 
@@ -661,6 +682,10 @@ export const gameStore = createStore<GameStore>((set, get) => ({
   matchHistory: [],
   trainingHistory: [],
   stadiumTime: 'day' as StadiumTimeOfDay,
+  goldenBallUnlocked: false,
+  goldenBallActive: false,
+  legendDribblerUnlocked: false,
+  secretLegendUnlocked: false,
   currentScreen: 'home' as GameScreen,
   isInitialized: false,
 
@@ -734,11 +759,66 @@ export const gameStore = createStore<GameStore>((set, get) => ({
     saveToStorage(get());
   },
 
+  /* ── Easter Egg: Club Crest Rapid-Tap (Secret Owner Fund + Golden Ball Toggle) ── */
+  triggerCrestEasterEgg: () => {
+    const state = get();
+    if (!state.goldenBallUnlocked) {
+      const bonusCoins = 500;
+      const newTeam = {
+        ...state.team,
+        coins: state.team.coins + bonusCoins,
+      };
+      set({
+        team: newTeam,
+        goldenBallUnlocked: true,
+        goldenBallActive: true,
+        secretLegendUnlocked: true,
+      });
+      saveToStorage(get());
+      return { firstUnlock: true, goldenBallActive: true, bonusCoins };
+    }
+    const nextActive = !state.goldenBallActive;
+    set({ goldenBallActive: nextActive });
+    saveToStorage(get());
+    return { firstUnlock: false, goldenBallActive: nextActive, bonusCoins: 0 };
+  },
+
+  /* ── Easter Egg #4-1: 3D Training Perfect No-Touch Speedrun Reward ── */
+  claimPerfectTrainingReward: () => {
+    const state = get();
+    const firstTime = !state.legendDribblerUnlocked;
+    const bonusCoins = firstTime ? 500 : 200;
+    const unlockedSecretLegend = !state.secretLegendUnlocked;
+
+    const newTeam = {
+      ...state.team,
+      coins: state.team.coins + bonusCoins,
+    };
+    set({
+      team: newTeam,
+      legendDribblerUnlocked: true,
+      secretLegendUnlocked: true,
+    });
+    saveToStorage(get());
+    return { firstTime, bonusCoins, unlockedSecretLegend };
+  },
+
+  /* ── Easter Egg #4-2: Secret Legend Unlock (5:0 Shutout / Perfect Training / Crest) ── */
+  unlockSecretLegend: () => {
+    const state = get();
+    if (state.secretLegendUnlocked) return false;
+    set({ secretLegendUnlocked: true });
+    saveToStorage(get());
+    return true;
+  },
+
   /* ── Buy a player from shop ── */
   buyPlayer: (playerId: string) => {
     const state = get();
     const player = state.allPlayers.find((p) => p.id === playerId);
-    if (!player || player.isHidden || player.shopPrice === null) return false;
+    const isUnlockedSecret = Boolean(player?.isSecret && state.secretLegendUnlocked && player?.shopPrice !== null);
+    if (!player || (!isUnlockedSecret && (player.isHidden || player.shopPrice === null))) return false;
+    if (player.shopPrice === null) return false;
     if (state.team.roster.includes(playerId)) return false;
     if (state.team.coins < player.shopPrice) return false;
 

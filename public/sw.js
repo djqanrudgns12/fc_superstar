@@ -15,7 +15,20 @@ const CACHE_NAME = `${CACHE_PREFIX}-v${APP_VERSION}`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['./', './index.html', './manifest.webmanifest'])).catch(() => {})
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll([
+          './',
+          './index.html',
+          './manifest.webmanifest',
+          './favicon.ico',
+          './icons/favicon-32x32.png',
+          './icons/crest-128.png',
+          './icons/icon-192.png',
+        ])
+      )
+      .catch(() => {})
   );
   self.skipWaiting();
 });
@@ -55,8 +68,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Same-origin hashed Vite assets (/assets/*) -> Cache-First
-  if (url.origin === self.location.origin && url.pathname.includes('/assets/')) {
+  // 2. Same-origin hashed Vite assets (/assets/*) & app icons (/icons/*, favicon) -> Cache-First
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.includes('/assets/') ||
+      url.pathname.includes('/icons/') ||
+      url.pathname.endsWith('/favicon.ico') ||
+      url.pathname.endsWith('/manifest.webmanifest'))
+  ) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;
