@@ -50,11 +50,38 @@ function resizeImageFileToDataUrl(file: File): Promise<string> {
   });
 }
 
+const JUMBOTRON_ADMIN_PASSWORD = '1203';
+let jumbotronAdminUnlocked = false;
+
+export function isJumbotronAdminUnlocked(): boolean {
+  return jumbotronAdminUnlocked;
+}
+
+export function verifyJumbotronAdminPassword(input: string): boolean {
+  if (input.trim() === JUMBOTRON_ADMIN_PASSWORD) {
+    jumbotronAdminUnlocked = true;
+    window.dispatchEvent(new CustomEvent('app:jumbotron-admin-changed', { detail: { unlocked: true } }));
+    return true;
+  }
+  return false;
+}
+
+export function lockJumbotronAdmin(): void {
+  jumbotronAdminUnlocked = false;
+  window.dispatchEvent(new CustomEvent('app:jumbotron-admin-changed', { detail: { unlocked: false } }));
+}
+
 /**
- * Opens an editor modal where the user can customize stadium Jumbotron text and insert an image
- * (local file upload resized onto a 320x180 canvas or image URL).
+ * Opens an editor modal where the admin can customize stadium Jumbotron text and insert an image
+ * (local file upload resized onto a 320x180 canvas or image URL). Requires Settings admin verification.
  */
-export function openJumbotronEditorModal(onClose?: () => void): HTMLElement {
+export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | null {
+  if (!jumbotronAdminUnlocked) {
+    showToast('설정창에서 관리자 비밀번호를 인증해야 전광판에 접근할 수 있습니다.', 'warning');
+    if (onClose) onClose();
+    return null;
+  }
+
   const modal = document.createElement('div');
   modal.className = 'modal-overlay';
   document.body.appendChild(modal);

@@ -2,7 +2,7 @@ import { APP_META } from '../../shared/config/appMeta';
 import { gameStore } from '../../infrastructure/stores/gameStore';
 import type { MatchRecord, MatchResult, TacticalMentality } from '../../shared/types/index';
 import { createModal, UI_SVGS, showToast } from './components';
-import { openJumbotronEditorModal } from './JumbotronModal';
+import { openJumbotronEditorModal, isJumbotronAdminUnlocked } from './JumbotronModal';
 
 export interface SubStarterItem {
   actorId: string;
@@ -36,6 +36,7 @@ export class InGameHUD {
   private playerInfoEl!: HTMLElement;
   private subBtnEl: HTMLElement | null = null;
   private tacticBtnEl: HTMLElement | null = null;
+  private jumboBtnEl: HTMLElement | null = null;
   private surrenderModalEl: HTMLElement | null = null;
   private pauseModalEl: HTMLElement | null = null;
   private subModalEl: HTMLElement | null = null;
@@ -110,6 +111,8 @@ export class InGameHUD {
     this.playerInfoEl = this.container.querySelector('#hud-player')!;
     this.subBtnEl = this.container.querySelector('#btn-sub');
     this.tacticBtnEl = this.container.querySelector('#btn-tactic');
+    this.jumboBtnEl = this.container.querySelector('#btn-jumbotron');
+    this.syncJumbotronAdminButton();
 
     this.container.querySelector('#btn-pause')?.addEventListener('click', () => {
       this.showPauseModal();
@@ -126,11 +129,17 @@ export class InGameHUD {
       }
     });
 
-    this.container.querySelector('#btn-jumbotron')?.addEventListener('click', () => {
+    this.jumboBtnEl?.addEventListener('click', () => {
       this.showJumbotronModal();
     });
 
     this.setupEventListeners();
+  }
+
+  private syncJumbotronAdminButton() {
+    if (this.jumboBtnEl) {
+      this.jumboBtnEl.style.display = isJumbotronAdminUnlocked() ? '' : 'none';
+    }
   }
 
   public show() {
@@ -174,6 +183,11 @@ export class InGameHUD {
       const isPvP = e.detail?.isPvP ?? false;
       this.show();
       this.setMode(isPvP);
+      this.syncJumbotronAdminButton();
+    }) as EventListener);
+
+    window.addEventListener('app:jumbotron-admin-changed', (() => {
+      this.syncJumbotronAdminButton();
     }) as EventListener);
 
     window.addEventListener('app:start-training', (() => {
@@ -242,13 +256,20 @@ export class InGameHUD {
 
   public showJumbotronModal() {
     if (this.jumboModalEl) return;
+    if (!isJumbotronAdminUnlocked()) {
+      showToast('설정창에서 관리자 비밀번호 인증 후 전광판을 편집할 수 있습니다.', 'warning');
+      return;
+    }
     if (this.onPauseCallback) this.onPauseCallback();
-    this.jumboModalEl = openJumbotronEditorModal(() => {
+    const modal = openJumbotronEditorModal(() => {
       this.jumboModalEl = null;
       if (!this.pauseModalEl && !this.subModalEl && this.onResumeCallback) {
         this.onResumeCallback();
       }
     });
+    if (modal) {
+      this.jumboModalEl = modal;
+    }
   }
 
   public showSubstitutionModal() {

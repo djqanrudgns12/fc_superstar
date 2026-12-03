@@ -1,7 +1,12 @@
 import { APP_META } from '../../../shared/config/appMeta';
 import { gameStore } from '../../../infrastructure/stores/gameStore';
 import { formatCoins, showToast } from '../components';
-import { openJumbotronEditorModal } from '../JumbotronModal';
+import {
+  openJumbotronEditorModal,
+  isJumbotronAdminUnlocked,
+  verifyJumbotronAdminPassword,
+  lockJumbotronAdmin,
+} from '../JumbotronModal';
 import { resolvePlayerVisualProfile } from '../../scenes/PlayerAppearance';
 import type { StadiumTimeOfDay } from '../../../shared/types/index';
 
@@ -657,10 +662,50 @@ export function renderHomeScreen(container: HTMLElement): void {
         .join('');
 
       const currentState = gameStore.getState();
+      const adminUnlocked = isJumbotronAdminUnlocked();
       const jumboTextLabel = currentState.jumbotronText
         ? `"${currentState.jumbotronText}"`
         : '기본 문구';
       const jumboImgLabel = currentState.jumbotronImageDataUrl ? '이미지 삽입됨' : '이미지 없음';
+
+      const jumbotronSectionHtml = adminUnlocked
+        ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;border:1px solid rgba(184,155,104,0.45);background:var(--color-surface);">
+            <div style="font-size:12px;line-height:1.45;min-width:0;">
+              <div style="font-weight:700;color:var(--color-text-primary);word-break:break-word;">${jumboTextLabel}</div>
+              <div style="color:var(--color-text-muted);">${jumboImgLabel}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="btn btn-secondary" id="open-jumbotron-editor" style="padding:8px 12px;font-size:12px;">
+                전광판 편집
+              </button>
+              <button type="button" class="btn btn-secondary" id="settings-admin-lock" style="padding:8px 10px;font-size:12px;">
+                잠금
+              </button>
+            </div>
+          </div>
+        `
+        : `
+          <div style="padding:12px 14px;border-radius:12px;border:1px solid var(--color-border-hairline);background:var(--color-surface);">
+            <div style="font-size:12px;color:var(--color-text-muted);margin-bottom:8px;">
+              전광판 기능은 관리자 비밀번호 인증 후 접근할 수 있습니다.
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input
+                type="password"
+                inputmode="numeric"
+                id="settings-admin-pin"
+                class="modal-text-input"
+                maxlength="12"
+                placeholder="관리자 비밀번호 입력"
+                autocomplete="off"
+              />
+              <button type="button" class="btn btn-primary" id="settings-admin-verify" style="flex-shrink:0;padding:8px 14px;font-size:12px;">
+                인증
+              </button>
+            </div>
+          </div>
+        `;
 
       modal.innerHTML = `
         <div class="modal-content" style="max-width:440px;">
@@ -675,25 +720,44 @@ export function renderHomeScreen(container: HTMLElement): void {
             ${cardsHtml}
           </div>
           <div style="font-size:12px;font-weight:700;color:var(--color-text-muted);margin:16px 0 8px;letter-spacing:0.04em;">
-            경기장 전광판 (글 · 이미지 삽입)
+            경기장 전광판 (관리자 전용)
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--color-border-hairline);background:var(--color-surface);">
-            <div style="font-size:12px;line-height:1.45;">
-              <div style="font-weight:700;color:var(--color-text-primary);">${jumboTextLabel}</div>
-              <div style="color:var(--color-text-muted);">${jumboImgLabel}</div>
-            </div>
-            <button type="button" class="btn btn-secondary" id="open-jumbotron-editor" style="padding:8px 14px;font-size:12px;flex-shrink:0;">
-              전광판 편집
-            </button>
-          </div>
+          ${jumbotronSectionHtml}
           <button type="button" class="btn btn-primary btn-block" id="close-settings-modal" style="margin-top:var(--space-4);">
             닫기
           </button>
         </div>
       `;
 
+      const tryVerifyAdmin = () => {
+        const pinInput = modal.querySelector('#settings-admin-pin') as HTMLInputElement | null;
+        if (!pinInput) return;
+        if (verifyJumbotronAdminPassword(pinInput.value)) {
+          showToast('관리자 인증 완료! 전광판 편집이 활성화되었습니다.', 'success');
+          renderSettingsContent();
+        } else {
+          showToast('관리자 비밀번호가 올바르지 않습니다.', 'danger');
+          pinInput.value = '';
+          pinInput.focus();
+        }
+      };
+
+      modal.querySelector('#settings-admin-verify')?.addEventListener('click', tryVerifyAdmin);
+      modal.querySelector('#settings-admin-pin')?.addEventListener('keydown', (e) => {
+        if ((e as KeyboardEvent).key === 'Enter') {
+          e.preventDefault();
+          tryVerifyAdmin();
+        }
+      });
+
       modal.querySelector('#open-jumbotron-editor')?.addEventListener('click', () => {
         openJumbotronEditorModal(() => renderSettingsContent());
+      });
+
+      modal.querySelector('#settings-admin-lock')?.addEventListener('click', () => {
+        lockJumbotronAdmin();
+        showToast('전광판 관리자 모드가 잠금 처리되었습니다.');
+        renderSettingsContent();
       });
 
       modal.querySelectorAll('.settings-time-option').forEach((btn) => {
