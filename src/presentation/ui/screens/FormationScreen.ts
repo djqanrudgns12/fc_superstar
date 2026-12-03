@@ -42,9 +42,9 @@ export function renderFormationScreen(container: HTMLElement): void {
 
   // Lineup Status Banner (prevents forgetting an empty slot)
   const statusBanner = document.createElement('div');
-  statusBanner.className = 'card';
+  statusBanner.className = 'card formation-status-banner';
   statusBanner.style.marginBottom = 'var(--space-3)';
-  statusBanner.style.padding = '10px 14px';
+  statusBanner.style.padding = '12px 16px';
   statusBanner.style.display = 'flex';
   statusBanner.style.justifyContent = 'space-between';
   statusBanner.style.alignItems = 'center';

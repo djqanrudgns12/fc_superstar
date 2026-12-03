@@ -46,9 +46,8 @@ export function renderAcquisitionScreen(container: HTMLElement): void {
 
   if (!canExchange) {
     const notice = document.createElement('div');
-    notice.className = 'card';
+    notice.className = 'card acquisition-locked-card';
     notice.style.textAlign = 'center';
-    notice.style.padding = 'var(--space-5)';
     notice.innerHTML = `
       <div style="display:inline-flex;align-items:center;gap:6px;font-size:var(--font-size-lg);font-weight:700;margin-bottom:8px;">${UI_SVGS.lock}<span>획득도 부족</span></div>
       <p style="font-size:var(--font-size-sm);color:var(--color-text-muted);margin-bottom:16px;">

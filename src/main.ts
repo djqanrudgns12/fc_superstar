@@ -112,7 +112,7 @@ hud.init({
     const gameContainer = document.getElementById('game-container');
     const menuUI = document.getElementById('menu-ui');
     if (gameContainer) gameContainer.style.display = 'none';
-    if (menuUI) menuUI.style.display = 'block';
+    if (menuUI) menuUI.style.display = 'flex';
 
     gameStore.getState().navigate('home');
   },

@@ -37,7 +37,7 @@ export class Router {
     const menuEl = document.getElementById('menu-ui');
     const gameEl = document.getElementById('game-container');
 
-    if (menuEl) menuEl.style.display = 'block';
+    if (menuEl) menuEl.style.display = 'flex';
     if (gameEl) gameEl.style.display = 'none';
 
     this.container.dataset.screen = target;
