@@ -127,6 +127,7 @@ export interface GameState {
   trainingHistory: TrainingSession[];
   stadiumTime: StadiumTimeOfDay;
   jumbotronText: string;
+  jumbotronImages: string[];
   jumbotronImageDataUrl: string | null;
   goldenBallUnlocked: boolean;
   goldenBallActive: boolean;

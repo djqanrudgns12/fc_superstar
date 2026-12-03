@@ -516,7 +516,7 @@ export interface GameActions {
   recordTraining: (session: TrainingSession) => void;
   applyTrainingResult: (playerId: string, type: TrainingType, gain: number) => void;
   setStadiumTime: (time: StadiumTimeOfDay) => void;
-  setJumbotronConfig: (text: string, imageDataUrl: string | null) => void;
+  setJumbotronConfig: (text: string, images: string[] | string | null) => void;
   triggerCrestEasterEgg: () => { firstUnlock: boolean; goldenBallActive: boolean; bonusCoins: number };
   claimPerfectTrainingReward: () => { firstTime: boolean; bonusCoins: number; unlockedSecretLegend: boolean };
   unlockSecretLegend: () => boolean;
@@ -544,6 +544,7 @@ function extractPersistedData(state: GameState): PersistedGameData {
     shopCatalog: state.shopCatalog,
     stadiumTime: state.stadiumTime,
     jumbotronText: state.jumbotronText,
+    jumbotronImages: state.jumbotronImages,
     jumbotronImageDataUrl: state.jumbotronImageDataUrl,
     goldenBallUnlocked: state.goldenBallUnlocked,
     goldenBallActive: state.goldenBallActive,
@@ -611,6 +612,15 @@ function reconcileSavedState(saved: PersistedGameData): PersistedGameData {
       ? saved.stadiumTime
       : 'day';
 
+  const cleanImages: string[] = Array.isArray(saved.jumbotronImages)
+    ? saved.jumbotronImages
+        .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
+        .map((img) => img.trim())
+        .slice(0, 8)
+    : typeof saved.jumbotronImageDataUrl === 'string' && saved.jumbotronImageDataUrl.trim().length > 0
+      ? [saved.jumbotronImageDataUrl.trim()]
+      : [];
+
   return {
     team: updatedTeam,
     allPlayers: mergedPlayers,
@@ -619,7 +629,8 @@ function reconcileSavedState(saved: PersistedGameData): PersistedGameData {
     trainingHistory: saved.trainingHistory || [],
     stadiumTime: validTime,
     jumbotronText: typeof saved.jumbotronText === 'string' ? saved.jumbotronText.slice(0, 36) : '',
-    jumbotronImageDataUrl: typeof saved.jumbotronImageDataUrl === 'string' && saved.jumbotronImageDataUrl.length > 0 ? saved.jumbotronImageDataUrl : null,
+    jumbotronImages: cleanImages,
+    jumbotronImageDataUrl: cleanImages[0] ?? null,
     goldenBallUnlocked: Boolean(saved.goldenBallUnlocked),
     goldenBallActive: Boolean(saved.goldenBallActive),
     legendDribblerUnlocked: Boolean(saved.legendDribblerUnlocked),
@@ -661,6 +672,7 @@ function buildFreshGameData(): PersistedGameData {
     trainingHistory: [],
     stadiumTime: 'day',
     jumbotronText: '',
+    jumbotronImages: [],
     jumbotronImageDataUrl: null,
     goldenBallUnlocked: false,
     goldenBallActive: false,
@@ -690,6 +702,7 @@ export const gameStore = createStore<GameStore>((set, get) => ({
   trainingHistory: [],
   stadiumTime: 'day' as StadiumTimeOfDay,
   jumbotronText: '',
+  jumbotronImages: [],
   jumbotronImageDataUrl: null,
   goldenBallUnlocked: false,
   goldenBallActive: false,
@@ -768,15 +781,24 @@ export const gameStore = createStore<GameStore>((set, get) => ({
     saveToStorage(get());
   },
 
-  /* ── Custom Stadium Jumbotron (Text + Image) ── */
-  setJumbotronConfig: (text: string, imageDataUrl: string | null) => {
+  /* ── Custom Stadium Jumbotron (Text + Ordered Color-Optimized Images) ── */
+  setJumbotronConfig: (text: string, images: string[] | string | null) => {
     const cleanText = text.trim().slice(0, 36);
-    const cleanImg = imageDataUrl && imageDataUrl.trim().length > 0 ? imageDataUrl.trim() : null;
-    set({ jumbotronText: cleanText, jumbotronImageDataUrl: cleanImg });
+    const rawList = Array.isArray(images) ? images : images ? [images] : [];
+    const cleanImages = rawList
+      .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
+      .map((img) => img.trim())
+      .slice(0, 8);
+    const cleanImg = cleanImages[0] ?? null;
+    set({
+      jumbotronText: cleanText,
+      jumbotronImages: cleanImages,
+      jumbotronImageDataUrl: cleanImg,
+    });
     saveToStorage(get());
     window.dispatchEvent(
       new CustomEvent('app:jumbotron-updated', {
-        detail: { text: cleanText, imageDataUrl: cleanImg },
+        detail: { text: cleanText, images: cleanImages, imageDataUrl: cleanImg },
       })
     );
   },

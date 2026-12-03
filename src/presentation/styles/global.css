@@ -1804,12 +1804,13 @@ h3 { font-size: var(--font-size-lg); }
 }
 
 .jumbotron-preview-media {
-  width: 112px;
-  height: 72px;
-  border-radius: 6px;
+  position: relative;
+  width: 126px;
+  height: 84px;
+  border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(184, 155, 104, 0.45);
-  background: #090D14;
+  border: 1px solid rgba(212, 175, 55, 0.34);
+  background: #0B0E16;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1819,7 +1820,117 @@ h3 { font-size: var(--font-size-lg); }
 .jumbotron-preview-media img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
+  display: block;
+}
+
+.jumbotron-slide-badge {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(11, 14, 22, 0.84);
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  color: #F2D68A;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.jumbotron-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.jumbotron-queue {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jumbotron-queue-item {
+  position: relative;
+  width: 96px;
+  background: #0B0E16;
+  border: 1.5px solid rgba(184, 155, 104, 0.32);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.jumbotron-queue-item:hover {
+  transform: translateY(-1px);
+  border-color: rgba(212, 175, 55, 0.72);
+}
+
+.jumbotron-queue-item.active {
+  border-color: #D4AF37;
+  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.28);
+}
+
+.jumbotron-queue-num {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(11, 14, 22, 0.88);
+  border: 1px solid rgba(212, 175, 55, 0.65);
+  color: #F2D68A;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+.jumbotron-queue-thumb {
+  width: 100%;
+  height: 58px;
+  object-fit: cover;
+  display: block;
+  background: #0B0E16;
+}
+
+.jumbotron-queue-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(15, 20, 32, 0.96);
+  border-top: 1px solid rgba(212, 175, 55, 0.18);
+  padding: 2px 3px;
+  gap: 2px;
+}
+
+.jumbotron-queue-actions button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: #E2D9C5;
+  font-family: var(--font-family);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.jumbotron-queue-actions button:hover:not(:disabled) {
+  background: rgba(212, 175, 55, 0.22);
+  color: #FFFFFF;
+}
+
+.jumbotron-queue-actions button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .jumbotron-preview-info {

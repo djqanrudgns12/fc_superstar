@@ -666,7 +666,17 @@ export function renderHomeScreen(container: HTMLElement): void {
       const jumboTextLabel = currentState.jumbotronText
         ? `"${currentState.jumbotronText}"`
         : '기본 문구';
-      const jumboImgLabel = currentState.jumbotronImageDataUrl ? '이미지 삽입됨' : '이미지 없음';
+      const jumboImgCount = currentState.jumbotronImages?.length
+        ? currentState.jumbotronImages.length
+        : currentState.jumbotronImageDataUrl
+          ? 1
+          : 0;
+      const jumboImgLabel =
+        jumboImgCount === 0
+          ? '이미지 없음'
+          : jumboImgCount === 1
+            ? '이미지 1장 (색상 최적화)'
+            : `이미지 ${jumboImgCount}장 (순서대로 재생 · 색상 최적화)`;
 
       const jumbotronSectionHtml = adminUnlocked
         ? `

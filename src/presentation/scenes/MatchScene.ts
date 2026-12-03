@@ -52,6 +52,10 @@ import {
 } from './PlayerAppearance';
 import type { Player, AIDifficulty, MatchResult, MatchEvent, TacticalMentality, Position } from '../../shared/types/index';
 import { gameStore } from '../../infrastructure/stores/gameStore';
+import {
+  MAX_JUMBOTRON_IMAGES,
+  optimizeImageElementToCanvas,
+} from '../ui/jumbotronImageOptimizer';
 
 const PITCH_INVADER_CHANCE = 0.30;
 
@@ -280,14 +284,18 @@ export class MatchScene extends Phaser.Scene {
   private aiSubsRemaining = 5;
   private userTactic: TacticalMentality = 'balanced';
 
-  // Customizable Jumbotron Display Objects
+  // Customizable Jumbotron Display Objects (Ordered Color-Optimized LED Slideshow)
   private jumbotronContainer!: Phaser.GameObjects.Container;
   private jumbotronFrameGfx!: Phaser.GameObjects.Graphics;
   private jumbotronImageSprite: Phaser.GameObjects.Image | null = null;
-  private jumbotronImageTexKey: string | null = null;
+  private jumbotronSlideTextures: string[] = [];
+  private jumbotronSlideIndex = 0;
+  private jumbotronSlideElapsedMs = 0;
+  private readonly JUMBOTRON_SLIDE_INTERVAL_MS = 4000;
+  private jumbotronConfigVersion = 0;
   private jumbotronTexSeq = 0;
   private customJumbotronText = '';
-  private customJumbotronImageDataUrl: string | null = null;
+  private customJumbotronImages: string[] = [];
 
   // ── 1P User Controls ──
   // Movement: W, A, S, D
@@ -422,9 +430,18 @@ export class MatchScene extends Phaser.Scene {
     this.aiSubsRemaining = 5;
     this.userTactic = 'balanced';
     this.jumbotronImageSprite = null;
-    this.jumbotronImageTexKey = null;
-    this.customJumbotronText = gameStore.getState().jumbotronText || '';
-    this.customJumbotronImageDataUrl = gameStore.getState().jumbotronImageDataUrl || null;
+    this.jumbotronSlideTextures = [];
+    this.jumbotronSlideIndex = 0;
+    this.jumbotronSlideElapsedMs = 0;
+    this.jumbotronConfigVersion = 0;
+    const initStore = gameStore.getState();
+    this.customJumbotronText = initStore.jumbotronText || '';
+    this.customJumbotronImages =
+      initStore.jumbotronImages && initStore.jumbotronImages.length > 0
+        ? [...initStore.jumbotronImages]
+        : initStore.jumbotronImageDataUrl
+          ? [initStore.jumbotronImageDataUrl]
+          : [];
     this.shotChargeP1 = 0;
     this.isChargingShotP1 = false;
     this.shotChargeP2 = 0;
@@ -576,11 +593,16 @@ export class MatchScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.jumbotronContainer.add(this.jumbotronTimerText);
 
-    this.applyJumbotronConfig(this.customJumbotronText, this.customJumbotronImageDataUrl);
+    this.applyJumbotronConfig(this.customJumbotronText, this.customJumbotronImages);
 
     const onJumbotronUpdated = ((e: CustomEvent) => {
       const detail = e.detail || {};
-      this.applyJumbotronConfig(detail.text || '', detail.imageDataUrl || null);
+      const nextImages: string[] = Array.isArray(detail.images)
+        ? detail.images
+        : detail.imageDataUrl
+          ? [detail.imageDataUrl]
+          : [];
+      this.applyJumbotronConfig(detail.text || '', nextImages);
     }) as EventListener;
     window.addEventListener('app:jumbotron-updated', onJumbotronUpdated);
 
@@ -597,10 +619,7 @@ export class MatchScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.scale.off('resize', onResize);
       window.removeEventListener('app:jumbotron-updated', onJumbotronUpdated);
-      if (this.jumbotronImageTexKey && this.textures.exists(this.jumbotronImageTexKey)) {
-        this.textures.remove(this.jumbotronImageTexKey);
-        this.jumbotronImageTexKey = null;
-      }
+      this.clearJumbotronMedia();
     });
 
     // 7. Camera Setup (Default: Fixed Sky View scaled cleanly for HiDPI)
@@ -1121,30 +1140,57 @@ export class MatchScene extends Phaser.Scene {
     return next;
   }
 
-  public applyJumbotronConfig(text: string, imageDataUrl: string | null) {
+  private clearJumbotronMedia() {
+    if (this.jumbotronImageSprite) {
+      this.jumbotronImageSprite.destroy();
+      this.jumbotronImageSprite = null;
+    }
+    for (const key of this.jumbotronSlideTextures) {
+      if (key && this.textures.exists(key)) {
+        this.textures.remove(key);
+      }
+    }
+    this.jumbotronSlideTextures = [];
+    this.jumbotronSlideIndex = 0;
+    this.jumbotronSlideElapsedMs = 0;
+  }
+
+  public applyJumbotronConfig(text: string, imagesInput: string[] | string | null) {
     this.customJumbotronText = (text || '').trim().slice(0, 36);
-    this.customJumbotronImageDataUrl = imageDataUrl && imageDataUrl.trim().length > 0 ? imageDataUrl.trim() : null;
+    const rawList = Array.isArray(imagesInput)
+      ? imagesInput
+      : imagesInput
+        ? [imagesInput]
+        : [];
+    this.customJumbotronImages = rawList
+      .filter((img): img is string => typeof img === 'string' && img.trim().length > 0)
+      .map((img) => img.trim())
+      .slice(0, MAX_JUMBOTRON_IMAGES);
 
     if (!this.jumbotronContainer || !this.jumbotronFrameGfx) return;
 
-    const hasImage = Boolean(this.customJumbotronImageDataUrl);
-    const frameW = hasImage ? 256 : 196;
+    const configVersion = ++this.jumbotronConfigVersion;
+    const urls = [...this.customJumbotronImages];
+    const hasImage = urls.length > 0;
+    const frameW = hasImage ? 258 : 196;
     const frameH = 92;
 
     this.jumbotronFrameGfx.clear();
-    this.jumbotronFrameGfx.fillStyle(0x0B0E16, 0.94);
+    this.jumbotronFrameGfx.fillStyle(0x0B0E16, 0.96);
     fillFastBevelRect(this.jumbotronFrameGfx, -frameW * 0.5, -frameH * 0.5, frameW, frameH, 8);
     this.jumbotronFrameGfx.lineStyle(2.2, 0xD4AF37, 0.92);
     this.jumbotronFrameGfx.strokeRoundedRect(-frameW * 0.5, -frameH * 0.5, frameW, frameH, 8);
 
     if (hasImage) {
-      this.jumbotronFrameGfx.fillStyle(0x141B29, 0.96);
-      fillFastBevelRect(this.jumbotronFrameGfx, -118, -36, 102, 72, 5);
-      this.jumbotronFrameGfx.lineStyle(1.4, 0x3A4A64, 0.9);
-      this.jumbotronFrameGfx.strokeRoundedRect(-118, -36, 102, 72, 5);
+      // Seamless #0B0E16 media recess with thin gold divider — avoids harsh box contrast
+      this.jumbotronFrameGfx.fillStyle(0x0B0E16, 1);
+      fillFastBevelRect(this.jumbotronFrameGfx, -119, -36, 104, 72, 5);
+      this.jumbotronFrameGfx.lineStyle(1, 0xD4AF37, 0.28);
+      this.jumbotronFrameGfx.strokeRoundedRect(-119, -36, 104, 72, 5);
+      this.jumbotronFrameGfx.lineBetween(-9, -32, -9, 32);
     }
 
-    const textCenterX = hasImage ? 54 : 0;
+    const textCenterX = hasImage ? 56 : 0;
     if (this.jumbotronTitleText) {
       this.jumbotronTitleText.setPosition(textCenterX, -25);
       if (this.jumbotronOverrideMs <= 0) {
@@ -1161,49 +1207,49 @@ export class MatchScene extends Phaser.Scene {
       this.jumbotronTimerText.setPosition(textCenterX, 26);
     }
 
-    if (this.jumbotronImageSprite) {
-      this.jumbotronImageSprite.destroy();
-      this.jumbotronImageSprite = null;
-    }
-    if (this.jumbotronImageTexKey && this.textures.exists(this.jumbotronImageTexKey)) {
-      this.textures.remove(this.jumbotronImageTexKey);
-      this.jumbotronImageTexKey = null;
-    }
+    this.clearJumbotronMedia();
 
-    if (hasImage && this.customJumbotronImageDataUrl) {
-      const targetUrl = this.customJumbotronImageDataUrl;
+    if (!hasImage) return;
+
+    const orderedKeys: (string | null)[] = new Array(urls.length).fill(null);
+
+    urls.forEach((targetUrl, idx) => {
       const img = new Image();
       if (/^https?:\/\//i.test(targetUrl)) {
         img.crossOrigin = 'anonymous';
       }
       img.onload = () => {
-        if (!this.scene || !this.scene.isActive() || !this.jumbotronContainer) return;
-        const canvas = document.createElement('canvas');
-        canvas.width = 200;
-        canvas.height = 136;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.fillStyle = '#0A0D14';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        const scale = Math.min(canvas.width / (img.width || 200), canvas.height / (img.height || 136));
-        const dw = Math.max(1, (img.width || 200) * scale);
-        const dh = Math.max(1, (img.height || 136) * scale);
-        ctx.drawImage(img, (canvas.width - dw) * 0.5, (canvas.height - dh) * 0.5, dw, dh);
-
-        try {
-          ctx.getImageData(0, 0, 1, 1);
-        } catch {
+        if (
+          configVersion !== this.jumbotronConfigVersion ||
+          !this.scene ||
+          !this.scene.isActive() ||
+          !this.jumbotronContainer
+        ) {
           return;
         }
 
+        const canvas = optimizeImageElementToCanvas(img, 280, 192);
         const key = `fc_custom_jumbo_tex_${++this.jumbotronTexSeq}`;
         this.textures.addCanvas(key, canvas);
-        this.jumbotronImageTexKey = key;
-        this.jumbotronImageSprite = this.add.image(-67, 0, key).setDisplaySize(96, 66);
-        this.jumbotronContainer.add(this.jumbotronImageSprite);
+        orderedKeys[idx] = key;
+
+        // Rebuild ordered texture playlist strictly matching user's selection order
+        this.jumbotronSlideTextures = orderedKeys.filter((k): k is string => Boolean(k));
+
+        if (!this.jumbotronImageSprite) {
+          this.jumbotronSlideIndex = 0;
+          this.jumbotronSlideElapsedMs = 0;
+          this.jumbotronImageSprite = this.add
+            .image(-67, 0, this.jumbotronSlideTextures[0])
+            .setDisplaySize(102, 70);
+          this.jumbotronContainer.add(this.jumbotronImageSprite);
+        } else if (idx === 0 && this.jumbotronSlideIndex === 0) {
+          // Ensure index 0 takes precedence immediately once loaded
+          this.jumbotronImageSprite.setTexture(key);
+        }
       };
       img.src = targetUrl;
-    }
+    });
   }
 
   /**
@@ -4268,7 +4314,26 @@ export class MatchScene extends Phaser.Scene {
   private updateEasterEggEffects(delta: number) {
     const dt = delta / 1000;
 
-    // 1. Jumbotron Special Marquee Timer Restore
+    // 1. Jumbotron Special Marquee Timer Restore & Ordered Image Slideshow
+    if (this.jumbotronSlideTextures.length > 1 && this.jumbotronImageSprite) {
+      this.jumbotronSlideElapsedMs += delta;
+      if (this.jumbotronSlideElapsedMs >= this.JUMBOTRON_SLIDE_INTERVAL_MS) {
+        this.jumbotronSlideElapsedMs = 0;
+        this.jumbotronSlideIndex = (this.jumbotronSlideIndex + 1) % this.jumbotronSlideTextures.length;
+        const nextKey = this.jumbotronSlideTextures[this.jumbotronSlideIndex];
+        if (nextKey && this.textures.exists(nextKey)) {
+          this.jumbotronImageSprite.setTexture(nextKey);
+          this.jumbotronImageSprite.setAlpha(0.28);
+          this.tweens.add({
+            targets: this.jumbotronImageSprite,
+            alpha: 1,
+            duration: 240,
+            ease: 'Sine.easeOut',
+          });
+        }
+      }
+    }
+
     if (this.jumbotronOverrideMs > 0) {
       this.jumbotronOverrideMs -= delta;
       if (this.jumbotronOverrideMs <= 0) {
