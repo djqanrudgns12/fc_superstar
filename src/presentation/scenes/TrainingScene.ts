@@ -19,6 +19,7 @@ import {
   drawDetailedIsoPlayer,
   drawDetailedReferee,
   drawIndividualSpectator,
+  drawWorldCup2026Ball,
   fillFastBevelRect,
   fillFastEllipse,
   type PlayerVisualProfile,
@@ -814,21 +815,7 @@ export class TrainingScene extends Phaser.Scene {
 
   private draw3DSoccerBall(gfx: Phaser.GameObjects.Graphics) {
     gfx.clear();
-    const radius = 8.5;
-
-    gfx.fillStyle(0xF4F4F6, 1);
-    gfx.fillCircle(0, 0, radius);
-    gfx.lineStyle(1.3, 0x1A1A1A, 0.85);
-    gfx.strokeCircle(0, 0, radius);
-
-    gfx.fillStyle(0x1F2024, 0.9);
-    gfx.fillCircle(-0.5, -0.5, 2.5);
-    gfx.fillCircle(-3.6, 2.5, 1.5);
-    gfx.fillCircle(3.6, 2.5, 1.5);
-    gfx.fillCircle(3.3, -2.8, 1.4);
-
-    gfx.fillStyle(0xFFFFFF, 0.95);
-    gfx.fillCircle(-2.0, -2.4, 2.0);
+    drawWorldCup2026Ball(gfx, 0, 0, 8.5, 0, false);
   }
 
   private syncPlayerAndBall3D(bounceZ: number) {

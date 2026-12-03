@@ -41,10 +41,14 @@ import {
   resolvePlayerVisualProfile,
   drawDetailedIsoPlayer,
   drawDetailedReferee,
+  drawWorldCup2026Ball,
+  drawSecurityGuard,
+  drawPitchInvader,
   fillFastCircle,
   fillFastEllipse,
   fillFastBevelRect,
   type PlayerVisualProfile,
+  type SecurityGuardPose,
 } from './PlayerAppearance';
 import type { Player, AIDifficulty, MatchResult, MatchEvent } from '../../shared/types/index';
 import { gameStore } from '../../infrastructure/stores/gameStore';
@@ -135,6 +139,40 @@ interface ExteriorPedestrian {
   hasScarf: boolean;
 }
 
+interface SecurityGuardActor {
+  side: 'left' | 'right';
+  homeWx: number;
+  homeWy: number;
+  wx: number;
+  wy: number;
+  vx: number;
+  vy: number;
+  animTimer: number;
+  pose: SecurityGuardPose;
+  facingDir: 1 | -1;
+  container: Phaser.GameObjects.Container;
+  bodyGfx: Phaser.GameObjects.Graphics;
+  vestText: Phaser.GameObjects.Text;
+  lastDrawKey: string;
+}
+
+interface PitchInvaderActor {
+  wx: number;
+  wy: number;
+  vx: number;
+  vy: number;
+  animTimer: number;
+  facingDir: 1 | -1;
+  isCaught: boolean;
+  waypointIdx: number;
+  container: Phaser.GameObjects.Container;
+  bodyGfx: Phaser.GameObjects.Graphics;
+  bubbleContainer: Phaser.GameObjects.Container;
+  bubbleBg: Phaser.GameObjects.Graphics;
+  bubbleText: Phaser.GameObjects.Text;
+  lastDrawKey: string;
+}
+
 export class MatchScene extends Phaser.Scene {
   private initData!: MatchSceneInitData;
   private isPvPMode = false;
@@ -221,6 +259,14 @@ export class MatchScene extends Phaser.Scene {
   // On-Pitch Main Referee & 2 Touchline Assistant Referees
   private mainReferee!: RefereeActor;
   private linesmen: RefereeActor[] = [];
+
+  // Entrance Hall Security Guards ("SECURITY") & 3-Goal Pitch Invader Event
+  private securityGuards: SecurityGuardActor[] = [];
+  private pitchInvader: PitchInvaderActor | null = null;
+  private pitchInvaderTriggered = false;
+  private pitchInvasionPhase: 'idle' | 'enter' | 'lap' | 'caught' | 'escort' | 'return_posts' | 'resume_pause' = 'idle';
+  private pitchInvasionTimerMs = 0;
+  private pendingInvasionKickoffTeam: 'user' | 'ai' = 'ai';
 
   // ── 1P User Controls ──
   // Movement: W, A, S, D
@@ -343,6 +389,12 @@ export class MatchScene extends Phaser.Scene {
     this.aiGoalStreak = 0;
     this.scorerGoalCounts = new Map();
     this.linesmen = [];
+    this.securityGuards = [];
+    this.pitchInvader = null;
+    this.pitchInvaderTriggered = false;
+    this.pitchInvasionPhase = 'idle';
+    this.pitchInvasionTimerMs = 0;
+    this.pendingInvasionKickoffTeam = 'ai';
     this.shotChargeP1 = 0;
     this.isChargingShotP1 = false;
     this.shotChargeP2 = 0;
@@ -396,6 +448,9 @@ export class MatchScene extends Phaser.Scene {
 
     // 3-2. Spawn Main Referee (주심) & 2 Assistant Referees (부심)
     this.spawnReferees();
+
+    // 3-3. Spawn Tunnel Security Guards ("SECURITY") flanking the Players' Entrance Hall
+    this.spawnSecurityGuards();
 
     // Initial controlled player for 1P
     const userField = this.actors.filter((a) => a.team === 'user' && a.position !== 'GK');
@@ -838,6 +893,335 @@ export class MatchScene extends Phaser.Scene {
     ];
   }
 
+  /**
+   * Spawns 2 Security Guards wearing English "SECURITY" vests flanking
+   * the left and right sides of the Players' Entrance Hall.
+   */
+  private spawnSecurityGuards() {
+    const specs: { side: 'left' | 'right'; wx: number; wy: number; dir: 1 | -1 }[] = [
+      { side: 'left', wx: PITCH_HALF_W - 44, wy: -36, dir: 1 },
+      { side: 'right', wx: PITCH_HALF_W + 44, wy: -36, dir: -1 },
+    ];
+
+    this.securityGuards = specs.map((spec) => {
+      const iso = worldToIso(spec.wx, spec.wy);
+      const container = this.add.container(iso.x, iso.y);
+      container.setDepth(depthFromWorld(spec.wx, spec.wy));
+      container.setScale(spec.dir * 1.12, 1.12);
+
+      const bodyGfx = this.add.graphics();
+      drawSecurityGuard(bodyGfx, 0, false, 'guard');
+      container.add(bodyGfx);
+
+      const vestText = this.add.text(0, -17.0, 'SECURITY', {
+        fontFamily: 'Pretendard, sans-serif',
+        fontSize: '5.6px',
+        fontStyle: 'bold',
+        color: '#FFFFFF',
+        backgroundColor: '#101620',
+        padding: { x: 1, y: 1 },
+        resolution: 3,
+      }).setOrigin(0.5);
+      vestText.setScale(spec.dir, 1);
+      container.add(vestText);
+
+      return {
+        side: spec.side,
+        homeWx: spec.wx,
+        homeWy: spec.wy,
+        wx: spec.wx,
+        wy: spec.wy,
+        vx: 0,
+        vy: 0,
+        animTimer: 0,
+        pose: 'guard' as SecurityGuardPose,
+        facingDir: spec.dir,
+        container,
+        bodyGfx,
+        vestText,
+        lastDrawKey: '0_0_guard',
+      };
+    });
+  }
+
+  private setInvaderSpeech(text: string) {
+    if (!this.pitchInvader) return;
+    const { bubbleBg, bubbleText } = this.pitchInvader;
+    bubbleText.setText(text);
+    const padX = 11;
+    const padY = 6;
+    const bw = Math.max(88, bubbleText.width + padX * 2);
+    const bh = bubbleText.height + padY * 2;
+    bubbleBg.clear();
+    bubbleBg.fillStyle(0xFFFFFF, 0.97);
+    bubbleBg.fillRoundedRect(-bw * 0.5, -bh * 0.5, bw, bh, 8);
+    bubbleBg.lineStyle(1.8, 0x161B24, 0.94);
+    bubbleBg.strokeRoundedRect(-bw * 0.5, -bh * 0.5, bw, bh, 8);
+    // Speech bubble tail pointing down toward invader's head
+    bubbleBg.fillStyle(0xFFFFFF, 0.97);
+    bubbleBg.fillTriangle(-5, bh * 0.5 - 1, 5, bh * 0.5 - 1, 0, bh * 0.5 + 7);
+    bubbleBg.lineStyle(1.6, 0x161B24, 0.94);
+    bubbleBg.lineBetween(-5, bh * 0.5, 0, bh * 0.5 + 7);
+    bubbleBg.lineBetween(5, bh * 0.5, 0, bh * 0.5 + 7);
+  }
+
+  private startPitchInvasion(kickoffTeam: 'user' | 'ai') {
+    this.isMatchRunning = false;
+    for (const actor of this.actors) {
+      actor.vx = 0;
+      actor.vy = 0;
+    }
+
+    this.pendingInvasionKickoffTeam = kickoffTeam;
+    this.pitchInvasionPhase = 'enter';
+    this.pitchInvasionTimerMs = 0;
+    this.jumbotronOverrideMs = 20000;
+    if (this.jumbotronTimerText) {
+      this.jumbotronTimerText.setText('MATCH SUSPENDED');
+    }
+
+    this.setRefereeSignal('whistle', 2400, true);
+    this.showRefereeMessage('경기 일시 중단 — 관중 난입! 보안요원 출동!', 22000);
+
+    if (!this.pitchInvader) {
+      const startIso = worldToIso(PITCH_HALF_W, -92);
+      const container = this.add.container(startIso.x, startIso.y);
+      container.setDepth(depthFromWorld(PITCH_HALF_W, -92) + 1);
+      container.setScale(1.14, 1.14);
+
+      const bodyGfx = this.add.graphics();
+      drawPitchInvader(bodyGfx, 0, true, false);
+      container.add(bodyGfx);
+
+      const bubbleContainer = this.add.container(0, -54);
+      const bubbleBg = this.add.graphics();
+      const bubbleText = this.add.text(0, 0, '', {
+        fontFamily: 'Pretendard, sans-serif',
+        fontSize: '12px',
+        fontStyle: 'bold',
+        color: '#111622',
+        align: 'center',
+        resolution: 2,
+      }).setOrigin(0.5);
+      bubbleContainer.add(bubbleBg);
+      bubbleContainer.add(bubbleText);
+      container.add(bubbleContainer);
+
+      this.pitchInvader = {
+        wx: PITCH_HALF_W,
+        wy: -92,
+        vx: 0,
+        vy: 0,
+        animTimer: 0,
+        facingDir: 1,
+        isCaught: false,
+        waypointIdx: 0,
+        container,
+        bodyGfx,
+        bubbleContainer,
+        bubbleBg,
+        bubbleText,
+        lastDrawKey: '0_1_0',
+      };
+    }
+
+    this.pitchInvader.wx = PITCH_HALF_W;
+    this.pitchInvader.wy = -92;
+    this.pitchInvader.vx = 0;
+    this.pitchInvader.vy = 0;
+    this.pitchInvader.animTimer = 0;
+    this.pitchInvader.facingDir = 1;
+    this.pitchInvader.isCaught = false;
+    this.pitchInvader.waypointIdx = 0;
+    this.pitchInvader.container.setVisible(true);
+    this.setInvaderSpeech('이게 게임이야?!!!!');
+
+    for (const guard of this.securityGuards) {
+      guard.wx = guard.homeWx;
+      guard.wy = guard.homeWy;
+      guard.vx = 0;
+      guard.vy = 0;
+      guard.pose = 'guard';
+    }
+
+    this.matchEvents.push({
+      type: 'foul',
+      minute: Math.floor((this.elapsedRealSeconds / HALF_DURATION_SECONDS) * 45),
+      team: 'ai',
+      description: '관중 난입으로 경기 일시 중단',
+    });
+  }
+
+  private moveTowardTarget(
+    ent: { wx: number; wy: number; vx: number; vy: number; facingDir: 1 | -1 },
+    tx: number,
+    ty: number,
+    speed: number,
+    dt: number
+  ): number {
+    const dx = tx - ent.wx;
+    const dy = ty - ent.wy;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= 0.001) {
+      ent.vx = 0;
+      ent.vy = 0;
+      return 0;
+    }
+    const step = Math.min(dist, speed * dt);
+    const nx = dx / dist;
+    const ny = dy / dist;
+    ent.vx = nx * speed;
+    ent.vy = ny * speed;
+    ent.wx += nx * step;
+    ent.wy += ny * step;
+    const isoDx = nx - ny;
+    if (Math.abs(isoDx) > 0.08) {
+      ent.facingDir = isoDx >= 0 ? 1 : -1;
+    }
+    return dist - step;
+  }
+
+  private updatePitchInvasion(delta: number) {
+    if (this.pitchInvasionPhase === 'idle' || !this.pitchInvader) return;
+    const dt = delta / 1000;
+    const inv = this.pitchInvader;
+    const lapWaypoints: [number, number][] = [
+      [PITCH_HALF_W, 110],
+      [230, 145],
+      [145, PITCH_HALF_H],
+      [230, PITCH_HEIGHT - 145],
+      [PITCH_HALF_W, PITCH_HEIGHT - 110],
+      [PITCH_WIDTH - 230, PITCH_HEIGHT - 145],
+      [PITCH_WIDTH - 145, PITCH_HALF_H],
+      [PITCH_WIDTH - 230, 145],
+      [PITCH_HALF_W + 40, 165],
+    ];
+
+    this.pitchInvasionTimerMs += delta;
+
+    if (this.pitchInvasionPhase === 'enter') {
+      const [tx, ty] = lapWaypoints[0];
+      const rem = this.moveTowardTarget(inv, tx, ty, 390, dt);
+
+      if (this.pitchInvasionTimerMs >= 260) {
+        for (const guard of this.securityGuards) {
+          guard.pose = 'chase';
+          const offsetX = guard.side === 'left' ? -18 : 18;
+          this.moveTowardTarget(guard, inv.wx + offsetX, inv.wy - 10, 420, dt);
+        }
+      }
+
+      if (rem <= 8) {
+        this.pitchInvasionPhase = 'lap';
+        this.pitchInvasionTimerMs = 0;
+        inv.waypointIdx = 1;
+      }
+    } else if (this.pitchInvasionPhase === 'lap') {
+      const doneWaypoints = inv.waypointIdx >= lapWaypoints.length;
+      const targetPt = doneWaypoints
+        ? lapWaypoints[lapWaypoints.length - 1]
+        : lapWaypoints[inv.waypointIdx];
+      const invSpeed = doneWaypoints ? 110 : 470;
+      const rem = this.moveTowardTarget(inv, targetPt[0], targetPt[1], invSpeed, dt);
+      if (!doneWaypoints && rem <= 18) {
+        inv.waypointIdx++;
+      }
+
+      const finalLeg = inv.waypointIdx >= lapWaypoints.length - 1;
+      const guardSpeed = finalLeg ? 610 : 445;
+      let anyCaught = false;
+      for (const guard of this.securityGuards) {
+        guard.pose = 'chase';
+        const offsetX = guard.side === 'left' ? -20 : 20;
+        const offsetY = finalLeg ? 0 : -14;
+        this.moveTowardTarget(guard, inv.wx + offsetX, inv.wy + offsetY, guardSpeed, dt);
+        if (finalLeg && Math.hypot(guard.wx - inv.wx, guard.wy - inv.wy) <= 34) {
+          anyCaught = true;
+        }
+      }
+
+      if (anyCaught) {
+        this.pitchInvasionPhase = 'caught';
+        this.pitchInvasionTimerMs = 0;
+        inv.isCaught = true;
+        inv.vx = 0;
+        inv.vy = 0;
+        this.setInvaderSpeech('놔라!! 이게 게임이야?!!');
+        this.showRefereeMessage('보안요원이 난입 관중을 제압했습니다!', 10000);
+        for (const guard of this.securityGuards) {
+          guard.pose = 'hold';
+          guard.wx = inv.wx + (guard.side === 'left' ? -20 : 20);
+          guard.wy = inv.wy;
+          guard.vx = 0;
+          guard.vy = 0;
+        }
+      }
+    } else if (this.pitchInvasionPhase === 'caught') {
+      for (const guard of this.securityGuards) {
+        guard.pose = 'hold';
+        guard.wx = inv.wx + (guard.side === 'left' ? -20 : 20);
+        guard.wy = inv.wy;
+        guard.vx = 0;
+        guard.vy = 0;
+      }
+      if (this.pitchInvasionTimerMs >= 1400) {
+        this.pitchInvasionPhase = 'escort';
+        this.pitchInvasionTimerMs = 0;
+      }
+    } else if (this.pitchInvasionPhase === 'escort') {
+      const rem = this.moveTowardTarget(inv, PITCH_HALF_W, -92, 285, dt);
+      for (const guard of this.securityGuards) {
+        guard.pose = 'hold';
+        guard.wx = inv.wx + (guard.side === 'left' ? -20 : 20);
+        guard.wy = inv.wy;
+        guard.vx = inv.vx;
+        guard.vy = inv.vy;
+        guard.facingDir = inv.facingDir;
+      }
+      if (inv.wy <= -86 || rem <= 6) {
+        inv.container.setVisible(false);
+        inv.vx = 0;
+        inv.vy = 0;
+        this.pitchInvasionPhase = 'return_posts';
+        this.pitchInvasionTimerMs = 0;
+        this.showRefereeMessage('보안 정리 완료 — 잠시 후 경기를 재개합니다!', 10000);
+      }
+    } else if (this.pitchInvasionPhase === 'return_posts') {
+      let allReturned = true;
+      for (const guard of this.securityGuards) {
+        guard.pose = 'chase';
+        const rem = this.moveTowardTarget(guard, guard.homeWx, guard.homeWy, 240, dt);
+        if (rem <= 5) {
+          guard.wx = guard.homeWx;
+          guard.wy = guard.homeWy;
+          guard.vx = 0;
+          guard.vy = 0;
+          guard.pose = 'guard';
+          guard.facingDir = guard.side === 'left' ? 1 : -1;
+        } else {
+          allReturned = false;
+        }
+      }
+      if (allReturned) {
+        this.pitchInvasionPhase = 'resume_pause';
+        this.pitchInvasionTimerMs = 0;
+        this.jumbotronOverrideMs = 0;
+        this.setRefereeSignal('whistle', 1200, false);
+      }
+    } else if (this.pitchInvasionPhase === 'resume_pause') {
+      if (this.pitchInvasionTimerMs >= 1350) {
+        this.pitchInvasionPhase = 'idle';
+        this.pitchInvasionTimerMs = 0;
+        if (this.refereeMsgHideEvent) {
+          this.refereeMsgHideEvent.remove(false);
+          this.refereeMsgHideEvent = null;
+        }
+        this.refereeMsgContainer.setVisible(false);
+        this.startKickoff(this.pendingInvasionKickoffTeam);
+      }
+    }
+  }
+
   private setRefereeSignal(
     state: 'none' | 'whistle' | 'yellow_card' | 'point_left' | 'point_right',
     durationMs = 1500,
@@ -853,52 +1237,12 @@ export class MatchScene extends Phaser.Scene {
   }
 
   /**
-   * Draws a stylized 3D soccer ball with realistic volume, specular shine, and pentagon pattern
-   * using zero-Earcut GPU triangles. Supports Golden Ball Easter Egg mode!
+   * Draws a stylized 2026 FIFA World Cup ("adidas Trionda") 3D soccer ball
+   * using zero-Earcut GPU triangles. Supports Golden Ball Easter Egg mode (Trionda Final).
    */
   private draw3DSoccerBall(gfx: Phaser.GameObjects.Graphics, isGolden = false) {
     gfx.clear();
-
-    if (isGolden) {
-      // Soft golden halo
-      gfx.fillStyle(0xFFD54F, 0.28);
-      fillFastCircle(gfx, 0, 0, BALL_RADIUS + 3.2, 12);
-
-      // Deep bronze rim
-      gfx.fillStyle(0x6E4D0D, 0.96);
-      fillFastCircle(gfx, 0, 0, BALL_RADIUS + 1.0, 12);
-
-      // Gleaming metallic gold sphere
-      gfx.fillStyle(0xF6C945, 1);
-      fillFastCircle(gfx, 0, 0, BALL_RADIUS, 12);
-
-      // Engraved dark-gold pentagon seams
-      gfx.fillStyle(0x8D6314, 0.92);
-      fillFastCircle(gfx, -0.5, -0.5, 2.2, 8);
-      fillFastCircle(gfx, -3.2, 2.2, 1.4, 8);
-      fillFastCircle(gfx, 3.2, 2.2, 1.4, 8);
-      fillFastCircle(gfx, 3.0, -2.5, 1.3, 8);
-
-      // Bright champagne specular highlight
-      gfx.fillStyle(0xFFF9D6, 0.98);
-      fillFastCircle(gfx, -1.9, -2.3, 2.0, 8);
-      return;
-    }
-
-    gfx.fillStyle(0x1A1A1A, 0.9);
-    fillFastCircle(gfx, 0, 0, BALL_RADIUS + 0.9, 12);
-
-    gfx.fillStyle(0xF4F4F6, 1);
-    fillFastCircle(gfx, 0, 0, BALL_RADIUS, 12);
-
-    gfx.fillStyle(0x1F2024, 0.9);
-    fillFastCircle(gfx, -0.5, -0.5, 2.2, 8);
-    fillFastCircle(gfx, -3.2, 2.2, 1.4, 8);
-    fillFastCircle(gfx, 3.2, 2.2, 1.4, 8);
-    fillFastCircle(gfx, 3.0, -2.5, 1.3, 8);
-
-    gfx.fillStyle(0xFFFFFF, 0.95);
-    fillFastCircle(gfx, -1.8, -2.2, 1.7, 8);
+    drawWorldCup2026Ball(gfx, 0, 0, BALL_RADIUS, 0, isGolden);
   }
 
   private setControlledActorP1(actor: MatchActor) {
@@ -1777,6 +2121,7 @@ export class MatchScene extends Phaser.Scene {
          this.cursors?.up?.isDown || this.cursors?.down?.isDown || this.cursors?.left?.isDown || this.cursors?.right?.isDown)
       );
       const canQuickStart = Boolean(
+        this.pitchInvasionPhase === 'idle' &&
         movePressed &&
         this.ballOwner &&
         this.ballOwner.team === 'user' &&
@@ -1860,6 +2205,7 @@ export class MatchScene extends Phaser.Scene {
       this.resolvePlayerBodyPhysics(delta);
     }
     this.updateReferees(delta);
+    this.updatePitchInvasion(delta);
 
     // 5. Ball Physics & Possession
     this.updateBall(delta);
@@ -2685,9 +3031,18 @@ export class MatchScene extends Phaser.Scene {
       return;
     }
 
+    const triggerInvasion = !this.isPvPMode && !this.pitchInvaderTriggered && this.aiScore === 3;
+    if (triggerInvasion) {
+      this.pitchInvaderTriggered = true;
+    }
+
     this.setRefereeSignal('point_right', 2200, true);
-    this.showRefereeMessage(msg, 2200, () => {
-      this.startKickoff('user');
+    this.showRefereeMessage(msg, triggerInvasion ? 1800 : 2200, () => {
+      if (triggerInvasion) {
+        this.startPitchInvasion('user');
+      } else {
+        this.startKickoff('user');
+      }
     });
   }
 
@@ -2732,9 +3087,18 @@ export class MatchScene extends Phaser.Scene {
       return;
     }
 
+    const triggerInvasion = !this.isPvPMode && !this.pitchInvaderTriggered && this.userScore === 3;
+    if (triggerInvasion) {
+      this.pitchInvaderTriggered = true;
+    }
+
     this.setRefereeSignal('point_left', 2400, true);
-    this.showRefereeMessage(msg, 2400, () => {
-      this.startKickoff('ai');
+    this.showRefereeMessage(msg, triggerInvasion ? 1800 : 2400, () => {
+      if (triggerInvasion) {
+        this.startPitchInvasion('ai');
+      } else {
+        this.startKickoff('ai');
+      }
     });
   }
 
@@ -2916,7 +3280,10 @@ export class MatchScene extends Phaser.Scene {
       this.cameras.main.scrollY = Phaser.Math.Linear(this.cameras.main.scrollY, targetY, 0.14);
     } else {
       this.cameras.main.setZoom(0.98 * vs);
-      const focus = this.controlledActorP1 || { wx: this.ballWx, wy: this.ballWy };
+      const focus =
+        this.pitchInvasionPhase !== 'idle' && this.pitchInvader?.container.visible
+          ? { wx: this.pitchInvader.wx, wy: this.pitchInvader.wy }
+          : (this.controlledActorP1 || { wx: this.ballWx, wy: this.ballWy });
       const iso = worldToIso(focus.wx, focus.wy);
       const targetX = iso.x - this.scale.width / 2;
       const targetY = iso.y - this.scale.height / 2;
@@ -2933,7 +3300,10 @@ export class MatchScene extends Phaser.Scene {
       this.cameras.main.scrollY = -this.scale.height / 2;
     } else {
       this.cameras.main.setZoom(0.98 * vs);
-      const focus = this.controlledActorP1 || { wx: this.ballWx, wy: this.ballWy };
+      const focus =
+        this.pitchInvasionPhase !== 'idle' && this.pitchInvader?.container.visible
+          ? { wx: this.pitchInvader.wx, wy: this.pitchInvader.wy }
+          : (this.controlledActorP1 || { wx: this.ballWx, wy: this.ballWy });
       const iso = worldToIso(focus.wx, focus.wy);
       this.cameras.main.scrollX = iso.x - this.scale.width / 2;
       this.cameras.main.scrollY = iso.y - this.scale.height / 2;
@@ -3026,6 +3396,43 @@ export class MatchScene extends Phaser.Scene {
       const refIso = worldToIso(ref.wx, ref.wy);
       ref.container.setPosition(refIso.x, refIso.y);
       ref.container.setDepth(depthFromWorld(ref.wx, ref.wy));
+    }
+
+    // Render Entrance Hall Security Guards ("SECURITY")
+    for (const guard of this.securityGuards) {
+      const guardMoving = Math.hypot(guard.vx, guard.vy) > 10;
+      if (guardMoving) guard.animTimer += dt;
+      const guardKey = `${Math.round(guard.animTimer * 12)}_${guardMoving ? 1 : 0}_${guard.pose}`;
+      if (guard.lastDrawKey !== guardKey) {
+        drawSecurityGuard(guard.bodyGfx, guard.animTimer, guardMoving, guard.pose);
+        guard.lastDrawKey = guardKey;
+      }
+      const strideBounce = guardMoving ? -Math.abs(Math.sin(guard.animTimer * 15)) * 2.2 : 0;
+      const guardIso = worldToIso(guard.wx, guard.wy);
+      guard.container.setPosition(guardIso.x, guardIso.y);
+      guard.container.setScale(guard.facingDir * 1.12, 1.12);
+      guard.vestText.setPosition(0, -17.0 + strideBounce);
+      guard.vestText.setScale(guard.facingDir, 1);
+      guard.container.setDepth(depthFromWorld(guard.wx, guard.wy));
+    }
+
+    // Render 3-Goal Pitch Invader & Speech Bubble ("이게 게임이야?!!!!")
+    if (this.pitchInvader && this.pitchInvader.container.visible) {
+      const inv = this.pitchInvader;
+      const invMoving = Math.hypot(inv.vx, inv.vy) > 10;
+      if (invMoving) inv.animTimer += dt;
+      const invKey = `${Math.round(inv.animTimer * 14)}_${invMoving ? 1 : 0}_${inv.isCaught ? 1 : 0}`;
+      if (inv.lastDrawKey !== invKey) {
+        drawPitchInvader(inv.bodyGfx, inv.animTimer, invMoving, inv.isCaught);
+        inv.lastDrawKey = invKey;
+      }
+      const invBounce = invMoving ? -Math.abs(Math.sin(inv.animTimer * 19)) * 2.8 : 0;
+      const invIso = worldToIso(inv.wx, inv.wy);
+      inv.container.setPosition(invIso.x, invIso.y);
+      inv.container.setScale(inv.facingDir * 1.14, 1.14);
+      inv.bubbleContainer.setPosition(0, -54 + invBounce);
+      inv.bubbleContainer.setScale(inv.facingDir, 1);
+      inv.container.setDepth(depthFromWorld(inv.wx, inv.wy) + 1);
     }
 
     // 3D Ball Position with elevation & dynamic ground shadow
@@ -3458,55 +3865,57 @@ export class MatchScene extends Phaser.Scene {
     const hairs = [0x181310, 0x2F2015, 0x5A3E28, 0xC89D46, 0x1E3A5F];
 
     const routes: { x0: number; y0: number; x1: number; y1: number; progress: number; forward: boolean; speed: number }[] = [
-      // South Main Gate Promenade & Crosswalk (wx=478..572, wy=980<->1645)
-      { x0: 492, y0: 985, x1: 492, y1: 1645, progress: 0.14, forward: true, speed: 34 },
-      { x0: 512, y0: 985, x1: 512, y1: 1645, progress: 0.36, forward: false, speed: 31 },
-      { x0: 538, y0: 985, x1: 538, y1: 1645, progress: 0.58, forward: true, speed: 36 },
-      { x0: 558, y0: 985, x1: 558, y1: 1645, progress: 0.78, forward: false, speed: 29 },
-      { x0: 500, y0: 1410, x1: 555, y1: 1645, progress: 0.25, forward: true, speed: 33 },
-      { x0: 482, y0: 1000, x1: 565, y1: 1425, progress: 0.62, forward: false, speed: 35 },
+      // South Main Gate Promenade & Crosswalk (centered at PITCH_HALF_W = 800, strictly wy >= 1285!)
+      { x0: 752, y0: 1285, x1: 752, y1: 1645, progress: 0.14, forward: true, speed: 34 },
+      { x0: 782, y0: 1285, x1: 782, y1: 1645, progress: 0.36, forward: false, speed: 31 },
+      { x0: 816, y0: 1285, x1: 816, y1: 1645, progress: 0.58, forward: true, speed: 36 },
+      { x0: 846, y0: 1285, x1: 846, y1: 1645, progress: 0.78, forward: false, speed: 29 },
+      { x0: 768, y0: 1445, x1: 832, y1: 1645, progress: 0.25, forward: true, speed: 33 },
+      { x0: 740, y0: 1292, x1: 860, y1: 1442, progress: 0.62, forward: false, speed: 35 },
 
-      // South Concourse Plaza & Inner Sidewalk (clear of dome y<=950 & kiosks y=1295..1337)
-      { x0: -220, y0: 1045, x1: 1280, y1: 1045, progress: 0.22, forward: true, speed: 32 },
-      { x0: -220, y0: 1062, x1: 1280, y1: 1062, progress: 0.24, forward: true, speed: 32 }, // Walking pair!
-      { x0: -180, y0: 1175, x1: 1260, y1: 1175, progress: 0.68, forward: false, speed: 38 },
-      { x0: -260, y0: 1220, x1: 590, y1: 1220, progress: 0.45, forward: true, speed: 30 },
-      { x0: 730, y0: 1235, x1: 1480, y1: 1235, progress: 0.35, forward: false, speed: 35 },
-      { x0: -360, y0: 1445, x1: 1860, y1: 1445, progress: 0.18, forward: true, speed: 40 },
-      { x0: -360, y0: 1412, x1: 1860, y1: 1412, progress: 0.55, forward: false, speed: 33 },
-      { x0: -360, y0: 1445, x1: 1860, y1: 1445, progress: 0.84, forward: false, speed: 37 },
+      // South Concourse Plaza & Inner Sidewalk (strictly wy = 1316..1446, clear of dome y<=1248, kiosks & trees)
+      { x0: -280, y0: 1358, x1: 1880, y1: 1358, progress: 0.22, forward: true, speed: 32 },
+      { x0: -280, y0: 1372, x1: 1880, y1: 1372, progress: 0.24, forward: true, speed: 32 }, // Walking pair
+      { x0: -240, y0: 1316, x1: 610, y1: 1316, progress: 0.45, forward: true, speed: 30 },
+      { x0: 990, y0: 1316, x1: 1840, y1: 1316, progress: 0.35, forward: false, speed: 35 },
+      { x0: -380, y0: 1404, x1: 1980, y1: 1404, progress: 0.68, forward: false, speed: 38 },
+      { x0: -380, y0: 1404, x1: 1980, y1: 1404, progress: 0.16, forward: true, speed: 33 },
+      { x0: -380, y0: 1446, x1: 1980, y1: 1446, progress: 0.42, forward: true, speed: 40 },
+      { x0: -380, y0: 1446, x1: 1980, y1: 1446, progress: 0.84, forward: false, speed: 37 },
 
-      // North Main Gate Crosswalk, Concourse Plaza & Inner Sidewalk
-      { x0: 494, y0: -648, x1: 494, y1: -288, progress: 0.28, forward: true, speed: 34 },
-      { x0: 525, y0: -648, x1: 525, y1: -288, progress: 0.72, forward: false, speed: 32 },
-      { x0: 556, y0: -648, x1: 556, y1: -288, progress: 0.51, forward: true, speed: 37 },
-      { x0: -220, y0: -335, x1: 1280, y1: -335, progress: 0.31, forward: true, speed: 34 },
-      { x0: -220, y0: -352, x1: 1280, y1: -352, progress: 0.33, forward: true, speed: 34 }, // Walking pair!
-      { x0: -360, y0: -445, x1: 1860, y1: -445, progress: 0.16, forward: false, speed: 39 },
-      { x0: -360, y0: -412, x1: 1860, y1: -412, progress: 0.64, forward: true, speed: 31 },
-      { x0: -360, y0: -445, x1: 1860, y1: -445, progress: 0.88, forward: false, speed: 35 },
+      // North Main Gate Crosswalk, Concourse Plaza & Inner Sidewalk (centered at 800, strictly wy <= -300!)
+      { x0: 762, y0: -648, x1: 762, y1: -300, progress: 0.28, forward: true, speed: 34 },
+      { x0: 800, y0: -648, x1: 800, y1: -300, progress: 0.72, forward: false, speed: 32 },
+      { x0: 838, y0: -648, x1: 838, y1: -300, progress: 0.51, forward: true, speed: 37 },
+      { x0: -280, y0: -345, x1: 1880, y1: -345, progress: 0.31, forward: true, speed: 34 },
+      { x0: -280, y0: -360, x1: 1880, y1: -360, progress: 0.33, forward: true, speed: 34 }, // Walking pair
+      { x0: -380, y0: -402, x1: 1980, y1: -402, progress: 0.64, forward: true, speed: 31 },
+      { x0: -380, y0: -448, x1: 1980, y1: -448, progress: 0.16, forward: false, speed: 39 },
+      { x0: -380, y0: -448, x1: 1980, y1: -448, progress: 0.88, forward: false, speed: 35 },
 
-      // West Gate Crosswalk, Concourse Plaza & Inner Sidewalk
-      { x0: -648, y0: 318, x1: -288, y1: 318, progress: 0.35, forward: true, speed: 33 },
-      { x0: -648, y0: 362, x1: -288, y1: 362, progress: 0.75, forward: false, speed: 36 },
-      { x0: -335, y0: -210, x1: -335, y1: 920, progress: 0.25, forward: true, speed: 31 },
-      { x0: -350, y0: -210, x1: -350, y1: 920, progress: 0.72, forward: false, speed: 35 },
-      { x0: -445, y0: -330, x1: -445, y1: 1320, progress: 0.42, forward: true, speed: 38 },
-      { x0: -412, y0: -330, x1: -412, y1: 1320, progress: 0.85, forward: false, speed: 30 },
+      // West Gate Crosswalk, Concourse Plaza & Inner Sidewalk (centered at PITCH_HALF_H = 500, strictly wx <= -300!)
+      { x0: -648, y0: 472, x1: -300, y1: 472, progress: 0.35, forward: true, speed: 33 },
+      { x0: -648, y0: 528, x1: -300, y1: 528, progress: 0.75, forward: false, speed: 36 },
+      { x0: -345, y0: -260, x1: -345, y1: 1260, progress: 0.25, forward: true, speed: 31 },
+      { x0: -360, y0: -260, x1: -360, y1: 1260, progress: 0.72, forward: false, speed: 35 },
+      { x0: -402, y0: -360, x1: -402, y1: 1360, progress: 0.85, forward: false, speed: 30 },
+      { x0: -448, y0: -360, x1: -448, y1: 1360, progress: 0.42, forward: true, speed: 38 },
 
-      // East Gate Crosswalk, Concourse Plaza & Fan Park Fountain Walkways
-      { x0: 1350, y0: 320, x1: 2490, y1: 320, progress: 0.22, forward: true, speed: 36 },
-      { x0: 1350, y0: 358, x1: 2490, y1: 358, progress: 0.70, forward: false, speed: 34 },
-      { x0: 1540, y0: -180, x1: 1540, y1: 940, progress: 0.38, forward: true, speed: 32 },
-      { x0: 2044, y0: -280, x1: 2044, y1: 1280, progress: 0.62, forward: false, speed: 39 },
-      { x0: 2588, y0: 445, x1: 2588, y1: 748, progress: 0.40, forward: true, speed: 28 },
-      { x0: 2680, y0: 340, x1: 2850, y1: 340, progress: 0.50, forward: false, speed: 27 },
+      // East Gate Crosswalk, Concourse Plaza & Fan Park Fountain Walkways (strictly wx >= 1885, clear of dome x<=1848 & kiosk!)
+      { x0: 1885, y0: 474, x1: 2465, y1: 474, progress: 0.22, forward: true, speed: 36 },
+      { x0: 1885, y0: 526, x1: 2465, y1: 526, progress: 0.70, forward: false, speed: 34 },
+      { x0: 1955, y0: -260, x1: 1955, y1: 1260, progress: 0.38, forward: true, speed: 32 },
+      { x0: 2002, y0: -340, x1: 2002, y1: 1340, progress: 0.18, forward: true, speed: 35 },
+      { x0: 2048, y0: -340, x1: 2048, y1: 1340, progress: 0.62, forward: false, speed: 39 },
+      { x0: 2590, y0: 255, x1: 2590, y1: 405, progress: 0.40, forward: true, speed: 28 },
+      { x0: 2590, y0: 595, x1: 2590, y1: 745, progress: 0.55, forward: false, speed: 28 },
+      { x0: 2705, y0: 500, x1: 2855, y1: 500, progress: 0.50, forward: false, speed: 27 },
 
       // Outer City Sidewalks flanking North & South Ring Avenues
-      { x0: -320, y0: 1636, x1: 1640, y1: 1636, progress: 0.20, forward: true, speed: 35 },
-      { x0: -320, y0: 1636, x1: 1640, y1: 1636, progress: 0.66, forward: false, speed: 31 },
-      { x0: -320, y0: -636, x1: 1640, y1: -636, progress: 0.38, forward: false, speed: 36 },
-      { x0: -320, y0: -636, x1: 1640, y1: -636, progress: 0.79, forward: true, speed: 33 },
+      { x0: -380, y0: 1636, x1: 1980, y1: 1636, progress: 0.20, forward: true, speed: 35 },
+      { x0: -380, y0: 1636, x1: 1980, y1: 1636, progress: 0.66, forward: false, speed: 31 },
+      { x0: -380, y0: -636, x1: 1980, y1: -636, progress: 0.38, forward: false, speed: 36 },
+      { x0: -380, y0: -636, x1: 1980, y1: -636, progress: 0.79, forward: true, speed: 33 },
     ];
 
     this.exteriorPedestrians = routes.map((r, i) => ({

@@ -24,6 +24,7 @@ import {
   PENALTY_SPOT_DISTANCE,
 } from '../../infrastructure/config/game-config';
 import {
+  drawWorldCup2026Ball,
   fillFastCircle,
   fillFastEllipse,
   fillFastBevelRect,
@@ -1250,24 +1251,7 @@ export class FirstPersonRenderer {
     const bp = this.projectCamPt(ballCam);
     const r = Phaser.Math.Clamp(4.8 * bp.scale, 3.0, 95);
 
-    this.gfx.fillStyle(0x1A1A1E, 0.92);
-    fillFastCircle(this.gfx, bp.sx, bp.sy, r + Math.max(0.8, r * 0.09), 12);
-    this.gfx.fillStyle(0xF5F6F8, 1);
-    fillFastCircle(this.gfx, bp.sx, bp.sy, r, 12);
-
-    // Rotating 3D Pentagon Patches
-    this.gfx.fillStyle(0x1E2026, 0.9);
-    const ox = Math.cos(rollAngle) * r * 0.26;
-    const oy = Math.sin(rollAngle) * r * 0.22;
-    fillFastCircle(this.gfx, bp.sx + ox, bp.sy + oy, r * 0.27, 8);
-    for (let k = 0; k < 4; k++) {
-      const a = rollAngle + (k * Math.PI) / 2;
-      fillFastCircle(this.gfx, bp.sx + Math.cos(a) * r * 0.62, bp.sy + Math.sin(a) * r * 0.56, r * 0.17, 8);
-    }
-
-    // Specular 3D shine
-    this.gfx.fillStyle(0xFFFFFF, 0.88);
-    fillFastCircle(this.gfx, bp.sx - r * 0.32, bp.sy - r * 0.34, r * 0.22, 8);
+    drawWorldCup2026Ball(this.gfx, bp.sx, bp.sy, r, rollAngle, false);
   }
 
   /**

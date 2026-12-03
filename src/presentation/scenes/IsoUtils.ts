@@ -1,7 +1,7 @@
 /* ================================================================
    ISOMETRIC UTILITY MODULE
    Conversions, drawing helpers, baked GPU stadium texture, and depth-sorting.
-   The game world is a 2D top-down pitch (1050 x 680).
+   The game world is a 2D top-down pitch (1600 x 1000 — PITCH_WIDTH x PITCH_HEIGHT).
    Rendering converts world coordinates to isometric screen coords.
    ================================================================ */
 
@@ -168,7 +168,7 @@ class Canvas2DGraphicsAdapter {
   }
 }
 
-const BAKED_STADIUM_TEX_PREFIX = 'fc_superstar_baked_stadium_v8_';
+const BAKED_STADIUM_TEX_PREFIX = 'fc_superstar_baked_stadium_v9_';
 const STADIUM_LOGICAL_W = 3160;
 const STADIUM_LOGICAL_H = 1880;
 
@@ -639,16 +639,16 @@ const GRANDSTAND_CAMERA_DECKS: {
   aimWy: number;
   seed: number;
 }[] = [
-  // North Grandstand 중간석 (t = 1, wy = -144)
-  { stand: 'north', wx: 145, wy: -144, aimWx: 300, aimWy: 340, seed: 101 },
-  { stand: 'north', wx: 905, wy: -144, aimWx: 750, aimWy: 340, seed: 107 },
-  // South Grandstand 중간석 (t = 2, wy = 824) — Main Midfield Broadcast Camera Station
-  { stand: 'south', wx: 120, wy: 824, aimWx: 240, aimWy: 340, seed: 113 },
-  { stand: 'south', wx: 525, wy: 824, aimWx: 525, aimWy: 340, seed: 127 },
-  { stand: 'south', wx: 930, wy: 824, aimWx: 810, aimWy: 340, seed: 131 },
-  // West & East Behind-Goal 중간석 (t = 1, matched concentric R = 144 from goal line)
-  { stand: 'west', wx: -144, wy: 340, aimWx: 140, aimWy: 340, seed: 137 },
-  { stand: 'east', wx: PITCH_WIDTH + 144, wy: 340, aimWx: 910, aimWy: 340, seed: 149 },
+  // North Grandstand 중간석 (wy = -144)
+  { stand: 'north', wx: 260, wy: -144, aimWx: 450, aimWy: PITCH_HALF_H, seed: 101 },
+  { stand: 'north', wx: PITCH_WIDTH - 260, wy: -144, aimWx: PITCH_WIDTH - 450, aimWy: PITCH_HALF_H, seed: 107 },
+  // South Grandstand 중간석 (wy = PITCH_HEIGHT + 144 = 1144) — Main Midfield Broadcast Camera Station
+  { stand: 'south', wx: 260, wy: PITCH_HEIGHT + 144, aimWx: 420, aimWy: PITCH_HALF_H, seed: 113 },
+  { stand: 'south', wx: PITCH_HALF_W, wy: PITCH_HEIGHT + 144, aimWx: PITCH_HALF_W, aimWy: PITCH_HALF_H, seed: 127 },
+  { stand: 'south', wx: PITCH_WIDTH - 260, wy: PITCH_HEIGHT + 144, aimWx: PITCH_WIDTH - 420, aimWy: PITCH_HALF_H, seed: 131 },
+  // West & East Behind-Goal 중간석 (R = 144 outside goal lines, centered at PITCH_HALF_H)
+  { stand: 'west', wx: -144, wy: PITCH_HALF_H, aimWx: 220, aimWy: PITCH_HALF_H, seed: 137 },
+  { stand: 'east', wx: PITCH_WIDTH + 144, wy: PITCH_HALF_H, aimWx: PITCH_WIDTH - 220, aimWy: PITCH_HALF_H, seed: 149 },
 ];
 
 function drawGrandstandCameraDeck(
@@ -804,12 +804,12 @@ function drawTieredCrowdGrandstands(
   const rGenLower = (rInner + rGenMid) * 0.5; // 68.75
 
   // North straight VIP bays (skipping center Jumbotron)
-  for (const lx of [90, 265, 785, 960]) {
+  for (const lx of [120, 320, 520, 1080, 1280, 1480]) {
     const g = worldToIso(lx, -rVipCenter);
     gfx.fillStyle(0xFFE6A3, vipGlowAlpha);
     fillFastEllipse(gfx, g.x, g.y, 42, 19, 12);
   }
-  for (const dx of [175, 345, 705, 875]) {
+  for (const dx of [220, 420, 620, 980, 1180, 1380]) {
     drawVipSuiteDivider(gfx, dx, -rOuter + 3, dx, -rVipIn - 3, 14);
   }
 
@@ -832,7 +832,7 @@ function drawTieredCrowdGrandstands(
     gfx.fillStyle(0xFFE6A3, vipGlowAlpha);
     fillFastEllipse(gfx, gE.x, gE.y, 26, 22, 12);
   }
-  for (const dy of [175, 340, 505]) {
+  for (const dy of [200, 400, 600, 800]) {
     drawVipSuiteDivider(gfx, -rOuter + 4, dy, -rVipIn - 4, dy, 13);
     drawVipSuiteDivider(gfx, PITCH_WIDTH + rVipIn + 4, dy, PITCH_WIDTH + rOuter - 4, dy, 13);
   }
@@ -841,11 +841,11 @@ function drawTieredCrowdGrandstands(
   // 3-A. North Grandstand Straight (outer VIP -> mid Club + camera decks -> inner General)
   let nVipIdx = 0;
   for (let x = 28; x <= PITCH_WIDTH - 28; x += 46) {
-    if (x >= 372 && x <= 678) continue;
-    if ([175, 345, 705, 875].some((d) => Math.abs(x - d) < 20)) continue;
+    if (x >= PITCH_HALF_W - 154 && x <= PITCH_HALF_W + 154) continue;
+    if ([220, 420, 620, 980, 1180, 1380].some((d) => Math.abs(x - d) < 20)) continue;
     const fanIso = worldToIso(x, -rVipCenter);
     drawIndividualSpectator(gfx, fanIso.x, fanIso.y, 1.12, Math.floor(x * 13 + 19), 'vip');
-    if (nVipIdx % 2 === 0 && x + 22 <= PITCH_WIDTH - 28 && !(x + 22 >= 370 && x + 22 <= 680)) {
+    if (nVipIdx % 2 === 0 && x + 22 <= PITCH_WIDTH - 28 && !(x + 22 >= PITCH_HALF_W - 156 && x + 22 <= PITCH_HALF_W + 156)) {
       const tblIso = worldToIso(x + 22, -rVipCenter + 8);
       gfx.fillStyle(0x161412, 0.42);
       fillFastCircle(gfx, tblIso.x + 1, tblIso.y + 1, 2.8, 8);
@@ -855,7 +855,7 @@ function drawTieredCrowdGrandstands(
     nVipIdx++;
   }
   for (let x = 24; x <= PITCH_WIDTH - 24; x += 38) {
-    if (Math.abs(x - 145) < 30 || Math.abs(x - 905) < 30) continue;
+    if (Math.abs(x - 260) < 30 || Math.abs(x - (PITCH_WIDTH - 260)) < 30) continue;
     if (Math.abs(((x + 400) % 340) - 170) < 16) {
       const stepIso = worldToIso(x, -rClubCenter);
       gfx.fillStyle(0xCBD5E1, 0.42);
@@ -871,7 +871,7 @@ function drawTieredCrowdGrandstands(
   for (const [rRow, tSeed] of [[rGenUpper, 2], [rGenLower, 3]] as const) {
     const rowOff = (tSeed % 2) * 12;
     for (let x = 22 + rowOff; x <= PITCH_WIDTH - 22; x += 30) {
-      if (x >= 454 && x <= 596) continue; // Players' Entrance Hall Cutaway
+      if (x >= PITCH_HALF_W - 71 && x <= PITCH_HALF_W + 71) continue; // Players' Entrance Hall Cutaway
       if (Math.abs(((x + 400) % 340) - 170) < 16) {
         const stepIso = worldToIso(x, -rRow);
         gfx.fillStyle(0xE2C15A, 0.48);
@@ -889,7 +889,7 @@ function drawTieredCrowdGrandstands(
     const baseX = isEast ? PITCH_WIDTH : 0;
 
     for (let y = 28; y <= PITCH_HEIGHT - 28; y += 46) {
-      if ([175, 340, 505].some((d) => Math.abs(y - d) < 20)) continue;
+      if ([200, 400, 600, 800].some((d) => Math.abs(y - d) < 20)) continue;
       const fanIso = worldToIso(baseX + sign * rVipCenter, y);
       drawIndividualSpectator(gfx, fanIso.x, fanIso.y, 1.08, Math.floor(y * 23 + (isEast ? 509 : 203)), 'vip');
     }
@@ -947,7 +947,7 @@ function drawTieredCrowdGrandstands(
     }
   }
   for (let x = 24; x <= PITCH_WIDTH - 24; x += 38) {
-    if (Math.abs(x - 120) < 30 || Math.abs(x - 525) < 30 || Math.abs(x - 930) < 30) continue;
+    if (Math.abs(x - 260) < 30 || Math.abs(x - PITCH_HALF_W) < 30 || Math.abs(x - (PITCH_WIDTH - 260)) < 30) continue;
     if (Math.abs(((x + 400) % 340) - 170) < 16) continue;
     const fanIso = worldToIso(x, PITCH_HEIGHT + rClubCenter);
     drawIndividualSpectator(gfx, fanIso.x, fanIso.y, 1.06, Math.floor(x * 21 + 165), 'club');
@@ -957,7 +957,7 @@ function drawTieredCrowdGrandstands(
   }
   let sVipIdx = 0;
   for (let x = 28; x <= PITCH_WIDTH - 28; x += 46) {
-    if ([185, 375, 565, 755, 945].some((d) => Math.abs(x - d) < 20)) continue;
+    if ([185, 375, 565, 755, 945, 1135, 1325].some((d) => Math.abs(x - d) < 20)) continue;
     const fanIso = worldToIso(x, PITCH_HEIGHT + rVipCenter);
     drawIndividualSpectator(gfx, fanIso.x, fanIso.y, 1.12, Math.floor(x * 29 + 266), 'vip');
     if (sVipIdx % 2 === 0 && x + 22 <= PITCH_WIDTH - 28) {
@@ -990,9 +990,9 @@ function drawDynamicSponsorBoards(gfx: Phaser.GameObjects.Graphics, pad: number,
     drawIsoArc(gfx, c.cx, c.cy, pad + ledW * 0.5, aMid + 0.29, c.aEnd, borderLight, 1.5, 5);
   }
 
-  // Top Touchline LED Board Slot (Split symmetrically around Players' Entrance Hall [468..582])
-  const tunnelMinX = 468;
-  const tunnelMaxX = 582;
+  // Top Touchline LED Board Slot (Split symmetrically around Players' Entrance Hall)
+  const tunnelMinX = PITCH_HALF_W - 57;
+  const tunnelMaxX = PITCH_HALF_W + 57;
   const rightBoardW = PITCH_WIDTH - tunnelMaxX;
 
   drawIsoRect(gfx, 0, -pad - ledW, tunnelMinX, ledW, boardCasing, 1.0);
@@ -1101,8 +1101,9 @@ function drawPlayersEntranceTunnel(
   timeOfDay: StadiumTimeOfDay
 ): void {
   const isNight = timeOfDay === 'night';
-  const tunnelL = 474;
-  const tunnelR = 576;
+  const cx = PITCH_HALF_W;
+  const tunnelL = cx - 51;
+  const tunnelR = cx + 51;
   const hallBackY = -124;
   const hallFrontY = -50;
   const wallH = 24;
@@ -1119,17 +1120,17 @@ function drawPlayersEntranceTunnel(
   }
 
   // Warm interior ceiling downlights illuminating the entrance hall floor
-  const hallGlowCenter = worldToIso(PITCH_HALF_W, -82);
+  const hallGlowCenter = worldToIso(cx, -82);
   gfx.fillStyle(0xFFE6A3, isNight ? 0.36 : 0.18);
   fillFastEllipse(gfx, hallGlowCenter.x, hallGlowCenter.y, 34, 18, 12);
 
   // 2. Matchday Gold-Trimmed Entrance Carpet extending toward the touchline (stops at wy = -3)
-  drawIsoRect(gfx, 496, -108, 58, 105, 0x6B1F2E, 0.96);
-  drawIsoRect(gfx, 522, -108, 6, 105, 0x8A2A3D, 0.72);
-  strokeIsoRect(gfx, 496, -108, 58, 105, 0xD4AF37, 1.8, 0.95);
+  drawIsoRect(gfx, cx - 29, -108, 58, 105, 0x6B1F2E, 0.96);
+  drawIsoRect(gfx, cx - 3, -108, 6, 105, 0x8A2A3D, 0.72);
+  strokeIsoRect(gfx, cx - 29, -108, 58, 105, 0xD4AF37, 1.8, 0.95);
 
   // Subtle brass entrance stanchions flanking the tunnel exit onto pitch surround
-  for (const sx of [491, 559]) {
+  for (const sx of [cx - 34, cx + 34]) {
     const sp = worldToIso(sx, -46);
     gfx.fillStyle(0x14161A, 0.45);
     fillFastCircle(gfx, sp.x + 1, sp.y + 1, 3.2, 8);
@@ -1138,33 +1139,33 @@ function drawPlayersEntranceTunnel(
   }
 
   // 3. Structural Left & Right Portal Piers + Overhead 3D Canopy Hood (24px elevation)
-  // Left pier (wx: 466..478, wy: -124..-54)
-  fillRaisedIsoQuad(gfx, 466, -54, 0, 478, -54, 0, 478, -54, wallH, 466, -54, wallH, 0x262D3B, 1.0);
-  fillRaisedIsoQuad(gfx, 478, -54, 0, 478, -124, 0, 478, -124, wallH, 478, -54, wallH, 0x191F29, 1.0);
-  // Right pier (wx: 572..584, wy: -124..-54)
-  fillRaisedIsoQuad(gfx, 572, -54, 0, 584, -54, 0, 584, -54, wallH, 572, -54, wallH, 0x262D3B, 1.0);
-  fillRaisedIsoQuad(gfx, 572, -54, 0, 572, -124, 0, 572, -124, wallH, 572, -54, wallH, 0x1A202B, 1.0);
+  // Left pier
+  fillRaisedIsoQuad(gfx, cx - 59, -54, 0, cx - 47, -54, 0, cx - 47, -54, wallH, cx - 59, -54, wallH, 0x262D3B, 1.0);
+  fillRaisedIsoQuad(gfx, cx - 47, -54, 0, cx - 47, -124, 0, cx - 47, -124, wallH, cx - 47, -54, wallH, 0x191F29, 1.0);
+  // Right pier
+  fillRaisedIsoQuad(gfx, cx + 47, -54, 0, cx + 59, -54, 0, cx + 59, -54, wallH, cx + 47, -54, wallH, 0x262D3B, 1.0);
+  fillRaisedIsoQuad(gfx, cx + 47, -54, 0, cx + 47, -124, 0, cx + 47, -124, wallH, cx + 47, -54, wallH, 0x1A202B, 1.0);
 
   // Front lintel header & luminous inner arch accent above doorway
-  fillRaisedIsoQuad(gfx, 478, -56, wallH - 6, 572, -56, wallH - 6, 572, -56, wallH, 478, -56, wallH, 0x1E2532, 1.0);
-  fillRaisedIsoQuad(gfx, 480, -56, wallH - 7, 570, -56, wallH - 7, 570, -56, wallH - 5, 480, -56, wallH - 5, 0xFFE8A3, isNight ? 0.92 : 0.72);
+  fillRaisedIsoQuad(gfx, cx - 47, -56, wallH - 6, cx + 47, -56, wallH - 6, cx + 47, -56, wallH, cx - 47, -56, wallH, 0x1E2532, 1.0);
+  fillRaisedIsoQuad(gfx, cx - 45, -56, wallH - 7, cx + 45, -56, wallH - 7, cx + 45, -56, wallH - 5, cx - 45, -56, wallH - 5, 0xFFE8A3, isNight ? 0.92 : 0.72);
 
-  // Extruded isometric portal canopy roof (wx: 464..586, wy: -124..-54 at Z = wallH)
+  // Extruded isometric portal canopy roof
   fillRaisedIsoQuad(
     gfx,
-    464, -124, wallH,
-    586, -124, wallH,
-    586, -54, wallH,
-    464, -54, wallH,
+    cx - 61, -124, wallH,
+    cx + 61, -124, wallH,
+    cx + 61, -54, wallH,
+    cx - 61, -54, wallH,
     isNight ? 0x151B26 : 0x222A39,
     1.0
   );
 
   // Gold architectural rim framing the tunnel portal canopy roof
-  const rTL = worldToIso(464, -124);
-  const rTR = worldToIso(586, -124);
-  const rBR = worldToIso(586, -54);
-  const rBL = worldToIso(464, -54);
+  const rTL = worldToIso(cx - 61, -124);
+  const rTR = worldToIso(cx + 61, -124);
+  const rBR = worldToIso(cx + 61, -54);
+  const rBL = worldToIso(cx - 61, -54);
   gfx.lineStyle(2.4, 0xD4AF37, 0.96);
   gfx.beginPath();
   gfx.moveTo(rTL.x, rTL.y - wallH);
@@ -1177,10 +1178,10 @@ function drawPlayersEntranceTunnel(
   // Warm illuminated "PLAYERS" emblem bar on roof top
   fillRaisedIsoQuad(
     gfx,
-    494, -84, wallH + 0.5,
-    556, -84, wallH + 0.5,
-    556, -64, wallH + 0.5,
-    494, -64, wallH + 0.5,
+    cx - 31, -84, wallH + 0.5,
+    cx + 31, -84, wallH + 0.5,
+    cx + 31, -64, wallH + 0.5,
+    cx - 31, -64, wallH + 0.5,
     0xD4AF37,
     0.88
   );
@@ -1305,26 +1306,26 @@ function drawTeamDugoutsAndBenches(
     coachWx: number;
   }[] = [
     {
-      startX: 255,
-      endX: 435,
+      startX: PITCH_HALF_W - 270,
+      endX: PITCH_HALF_W - 90,
       kitCol: 0x245484,
       bibCol: 0xF59E0B,
       seatCol: 0x1D3E63,
       trimCol: 0xD4AF37,
       coachSuitCol: 0x1A2738,
       coachTieCol: 0xD4AF37,
-      coachWx: 418,
+      coachWx: PITCH_HALF_W - 107,
     },
     {
-      startX: 615,
-      endX: 795,
+      startX: PITCH_HALF_W + 90,
+      endX: PITCH_HALF_W + 270,
       kitCol: 0xBA2D2D,
       bibCol: 0x2ECC71,
       seatCol: 0x8F2424,
       trimCol: 0xE5E7EB,
       coachSuitCol: 0x2A2327,
       coachTieCol: 0xE74C3C,
-      coachWx: 632,
+      coachWx: PITCH_HALF_W + 107,
     },
   ];
 
@@ -1460,12 +1461,12 @@ function drawTeamDugoutsAndBenches(
   }
 
   // 6. Match Commissioner / Fourth Official Desk (대기심 & 경기 감독관 테이블) flanking the tunnel
-  drawIsoRect(gfx, 444, -44, 22, 12, 0x1B202A, 1.0);
-  strokeIsoRect(gfx, 444, -44, 22, 12, 0xD4AF37, 1.3, 0.92);
+  drawIsoRect(gfx, PITCH_HALF_W - 81, -44, 22, 12, 0x1B202A, 1.0);
+  strokeIsoRect(gfx, PITCH_HALF_W - 81, -44, 22, 12, 0xD4AF37, 1.3, 0.92);
   // Glowing Electronic Substitution LED Board resting on the Fourth Official Desk
-  drawIsoRect(gfx, 448, -41, 14, 5, 0x0A0E14, 1.0);
-  drawIsoRect(gfx, 450, -40, 10, 3, 0x4CD964, 0.9);
-  drawTechnicalAreaFigure(gfx, 455, -31, 0x1E242E, 0xE6F542, 0xF0C9A0, 0x231A14, true);
+  drawIsoRect(gfx, PITCH_HALF_W - 77, -41, 14, 5, 0x0A0E14, 1.0);
+  drawIsoRect(gfx, PITCH_HALF_W - 75, -40, 10, 3, 0x4CD964, 0.9);
+  drawTechnicalAreaFigure(gfx, PITCH_HALF_W - 70, -31, 0x1E242E, 0xE6F542, 0xF0C9A0, 0x231A14, true);
 }
 
 /**
@@ -1746,17 +1747,17 @@ function drawPitchsideCameramen(
     style: 'shoulder' | 'tripod' | 'photographer';
     seed: number;
   }[] = [
-    // Outer Corner Sidelines (clear of midfield wx=[200..850], dugouts & linesmen)
-    { wx: 95, wy: -38, aimWx: 240, aimWy: 280, style: 'tripod', seed: 41 },
-    { wx: 955, wy: -38, aimWx: 810, aimWy: 280, style: 'tripod', seed: 53 },
-    { wx: 110, wy: 722, aimWx: 240, aimWy: 420, style: 'tripod', seed: 23 },
-    { wx: 940, wy: 722, aimWx: 810, aimWy: 420, style: 'tripod', seed: 37 },
-    // Behind Left Goal (clear of net wy=[266..414])
-    { wx: -38, wy: 185, aimWx: 130, aimWy: 340, style: 'tripod', seed: 67 },
-    { wx: -38, wy: 495, aimWx: 130, aimWy: 340, style: 'photographer', seed: 73 },
-    // Behind Right Goal (clear of net wy=[266..414])
-    { wx: 1088, wy: 185, aimWx: 920, aimWy: 340, style: 'photographer', seed: 89 },
-    { wx: 1088, wy: 495, aimWx: 920, aimWy: 340, style: 'tripod', seed: 97 },
+    // Outer Corner Sidelines (strictly outside pitch, clear of midfield, dugouts & linesmen)
+    { wx: 130, wy: -36, aimWx: 340, aimWy: 320, style: 'tripod', seed: 41 },
+    { wx: PITCH_WIDTH - 130, wy: -36, aimWx: PITCH_WIDTH - 340, aimWy: 320, style: 'tripod', seed: 53 },
+    { wx: 140, wy: PITCH_HEIGHT + 36, aimWx: 340, aimWy: PITCH_HEIGHT - 320, style: 'tripod', seed: 23 },
+    { wx: PITCH_WIDTH - 140, wy: PITCH_HEIGHT + 36, aimWx: PITCH_WIDTH - 340, aimWy: PITCH_HEIGHT - 320, style: 'tripod', seed: 37 },
+    // Behind Left Goal (wx = -36, clear of goal net wy=[438..562])
+    { wx: -36, wy: 240, aimWx: 180, aimWy: PITCH_HALF_H, style: 'tripod', seed: 67 },
+    { wx: -36, wy: PITCH_HEIGHT - 240, aimWx: 180, aimWy: PITCH_HALF_H, style: 'photographer', seed: 73 },
+    // Behind Right Goal (wx = PITCH_WIDTH + 36 = 1636, clear of goal net wy=[438..562])
+    { wx: PITCH_WIDTH + 36, wy: 240, aimWx: PITCH_WIDTH - 180, aimWy: PITCH_HALF_H, style: 'photographer', seed: 89 },
+    { wx: PITCH_WIDTH + 36, wy: PITCH_HEIGHT - 240, aimWx: PITCH_WIDTH - 180, aimWy: PITCH_HALF_H, style: 'tripod', seed: 97 },
   ];
 
   // Depth sort back-to-front in isometric order before painting

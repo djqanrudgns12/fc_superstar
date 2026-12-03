@@ -723,3 +723,310 @@ export function drawIndividualSpectator(
     gfx.fillRect(sx - 2.2 * scale, sy - 11.2 * scale, 4.8 * scale, 0.9 * scale);
   }
 }
+
+/**
+ * Draws a 2026 FIFA World Cup official match ball ("adidas Trionda" style):
+ * white pearl sphere with 3 swirling host-nation wave panels (Canada Red, Mexico Green, USA Blue)
+ * meeting at a central champagne-gold triangle, plus a Trionda Final (Gold/Black/Crimson) edition
+ * when Golden Ball Easter Egg mode is active. Uses zero-Earcut GPU primitives.
+ */
+export function drawWorldCup2026Ball(
+  gfx: Phaser.GameObjects.Graphics,
+  cx: number,
+  cy: number,
+  radius: number,
+  rotation = 0,
+  isGolden = false
+): void {
+  if (isGolden) {
+    // Soft golden halo
+    gfx.fillStyle(0xFFD54F, 0.28);
+    fillFastCircle(gfx, cx, cy, radius + Math.max(2.8, radius * 0.34), 12);
+    // Deep bronze rim
+    gfx.fillStyle(0x6E4D0D, 0.96);
+    fillFastCircle(gfx, cx, cy, radius + Math.max(1.0, radius * 0.11), 12);
+    // Gleaming metallic gold sphere base
+    gfx.fillStyle(0xF6C945, 1);
+    fillFastCircle(gfx, cx, cy, radius, 12);
+  } else {
+    // Crisp dark outer edge
+    gfx.fillStyle(0x161B24, 0.94);
+    fillFastCircle(gfx, cx, cy, radius + Math.max(0.85, radius * 0.10), 12);
+    // Pearl-white matte sphere base
+    gfx.fillStyle(0xF8F9FB, 1);
+    fillFastCircle(gfx, cx, cy, radius, 12);
+  }
+
+  // Subtle lower-right 3D spherical shading
+  gfx.fillStyle(isGolden ? 0xC89B22 : 0xDDE3EC, 0.38);
+  fillFastCircle(gfx, cx + radius * 0.14, cy + radius * 0.14, radius * 0.78, 12);
+
+  const pt = (rFrac: number, ang: number) => ({
+    x: cx + Math.cos(ang) * radius * rFrac,
+    y: cy + Math.sin(ang) * radius * rFrac,
+  });
+
+  const waveThemes = isGolden
+    ? [
+        { primary: 0x181B22, bright: 0x323744 }, // Trionda Final Obsidian
+        { primary: 0xC81E2B, bright: 0xEB3B4A }, // Imperial Crimson
+        { primary: 0x8F5E12, bright: 0xB87E1E }, // Burnished Bronze
+      ]
+    : [
+        { primary: 0xDF1B2E, bright: 0xFF4757 }, // Canada Red Wave
+        { primary: 0x00944D, bright: 0x1CC470 }, // Mexico Emerald Green Wave
+        { primary: 0x1453C8, bright: 0x367BFF }, // USA Royal Blue Wave
+      ];
+
+  const stepAng = (Math.PI * 2) / 3;
+
+  // 3 swirling host-nation wave panels ("Tri-Onda")
+  for (let i = 0; i < 3; i++) {
+    const a0 = rotation + i * stepAng;
+    const theme = waveThemes[i];
+
+    const pInner = pt(0.24, a0);
+    const pS1 = pt(0.56, a0 - 0.14);
+    const pS2 = pt(0.64, a0 + 0.48);
+    const pE1 = pt(0.92, a0 + 0.12);
+    const pE2 = pt(0.94, a0 + 0.52);
+    const pE3 = pt(0.91, a0 + 0.86);
+
+    gfx.fillStyle(theme.primary, 0.96);
+    gfx.fillTriangle(pInner.x, pInner.y, pS1.x, pS1.y, pS2.x, pS2.y);
+    gfx.fillTriangle(pS1.x, pS1.y, pE1.x, pE1.y, pE2.x, pE2.y);
+    gfx.fillTriangle(pS1.x, pS1.y, pE2.x, pE2.y, pS2.x, pS2.y);
+    gfx.fillTriangle(pS2.x, pS2.y, pE2.x, pE2.y, pE3.x, pE3.y);
+
+    // Bright dynamic wave ribbon inside each host panel
+    const pB0 = pt(0.32, a0 + 0.10);
+    const pB1 = pt(0.66, a0 + 0.16);
+    const pB2 = pt(0.86, a0 + 0.48);
+    const pB3 = pt(0.60, a0 + 0.44);
+    gfx.fillStyle(theme.bright, 0.92);
+    gfx.fillTriangle(pB0.x, pB0.y, pB1.x, pB1.y, pB2.x, pB2.y);
+    gfx.fillTriangle(pB0.x, pB0.y, pB2.x, pB2.y, pB3.x, pB3.y);
+
+    // Close-up cultural gold emblem pip inside each wave lobe
+    if (radius >= 14) {
+      const pip = pt(0.72, a0 + 0.42);
+      gfx.fillStyle(0xF5D061, 0.92);
+      fillFastCircle(gfx, pip.x, pip.y, Math.max(1.1, radius * 0.075), 8);
+    }
+  }
+
+  // Champagne-gold Tri-Onda seam ribs radiating from central triangle
+  gfx.lineStyle(Math.max(0.9, radius * 0.085), isGolden ? 0xFFE699 : 0xD4AF37, 0.96);
+  for (let i = 0; i < 3; i++) {
+    const a0 = rotation + i * stepAng;
+    const g0 = pt(0.24, a0);
+    const g1 = pt(0.60, a0 + 0.04);
+    const g2 = pt(0.93, a0 + 0.22);
+    gfx.lineBetween(g0.x, g0.y, g1.x, g1.y);
+    gfx.lineBetween(g1.x, g1.y, g2.x, g2.y);
+  }
+
+  // Central unified host-nations triangle (champagne-gold frame + bright pearl core)
+  const o0 = pt(0.30, rotation);
+  const o1 = pt(0.30, rotation + stepAng);
+  const o2 = pt(0.30, rotation + stepAng * 2);
+  gfx.fillStyle(isGolden ? 0xFFF3B0 : 0xD4AF37, 0.98);
+  gfx.fillTriangle(o0.x, o0.y, o1.x, o1.y, o2.x, o2.y);
+
+  const i0 = pt(0.17, rotation);
+  const i1 = pt(0.17, rotation + stepAng);
+  const i2 = pt(0.17, rotation + stepAng * 2);
+  gfx.fillStyle(isGolden ? 0xFFF7CC : 0xFFFFFF, 1);
+  gfx.fillTriangle(i0.x, i0.y, i1.x, i1.y, i2.x, i2.y);
+
+  // Specular 3D shine
+  gfx.fillStyle(isGolden ? 0xFFF9D6 : 0xFFFFFF, 0.85);
+  fillFastCircle(gfx, cx - radius * 0.27, cy - radius * 0.29, radius * 0.19, 8);
+}
+
+export type SecurityGuardPose = 'guard' | 'chase' | 'hold';
+
+/**
+ * Draws a stadium tunnel Security Guard wearing a hi-vis neon-yellow vest with
+ * high-contrast chest backing for the English "SECURITY" vest text, tactical cap, and radio earpiece.
+ * Strictly uses zero-Earcut GPU primitives.
+ */
+export function drawSecurityGuard(
+  gfx: Phaser.GameObjects.Graphics,
+  animPhase: number,
+  isMoving: boolean,
+  pose: SecurityGuardPose = 'guard'
+): void {
+  gfx.clear();
+
+  const stride = isMoving ? Math.sin(animPhase * 15) : 0;
+  const legSwing = stride * 4.0;
+  const armSwing = stride * 3.4;
+  const bounceY = isMoving ? -Math.abs(stride) * 2.2 : 0;
+
+  // Ground shadow
+  gfx.fillStyle(0x101417, 0.45);
+  fillFastEllipse(gfx, 0, 6, 13, 6.2, 8);
+
+  // Legs & tactical boots
+  gfx.fillStyle(0x19202D, 1);
+  gfx.fillRect(-5.0, -9.5 + bounceY + legSwing * 0.5, 4.0, 12.2 - legSwing * 0.2);
+  gfx.fillRect(1.0, -9.5 + bounceY - legSwing * 0.5, 4.0, 12.2 + legSwing * 0.2);
+  gfx.fillStyle(0x111318, 1);
+  fillFastBevelRect(gfx, -5.6, 1.5 + bounceY + legSwing * 0.65, 5.2, 3.6, 1.0);
+  fillFastBevelRect(gfx, 0.4, 1.5 + bounceY - legSwing * 0.65, 5.2, 3.6, 1.0);
+
+  // Dark long-sleeve tactical shirt torso
+  gfx.fillStyle(0x18202C, 1);
+  fillFastBevelRect(gfx, -7.8, -23.5 + bounceY, 15.6, 15.0, 2.2);
+
+  // Hi-vis neon-yellow Security Vest
+  gfx.fillStyle(0xDDF438, 1);
+  fillFastBevelRect(gfx, -7.2, -23.0 + bounceY, 14.4, 13.8, 1.8);
+
+  // Silver reflective horizontal stripes on vest
+  gfx.fillStyle(0xE8EEF5, 0.94);
+  gfx.fillRect(-7.0, -12.6 + bounceY, 14.0, 1.8);
+  gfx.fillRect(-7.0, -22.2 + bounceY, 14.0, 1.4);
+
+  // Dark navy chest plate backing for English "SECURITY" text
+  gfx.fillStyle(0x101620, 0.98);
+  fillFastBevelRect(gfx, -7.5, -20.6 + bounceY, 15.0, 7.2, 1.1);
+
+  // Left-shoulder radio microphone + green status LED
+  gfx.fillStyle(0x141820, 1);
+  gfx.fillRect(-6.8, -24.2 + bounceY, 3.0, 3.2);
+  gfx.fillStyle(0x34D399, 1);
+  fillFastCircle(gfx, -5.3, -23.0 + bounceY, 0.9, 8);
+
+  // Arms by pose ('guard' | 'chase' | 'hold')
+  const skin = 0xEBBF94;
+  gfx.fillStyle(0x18202C, 1);
+  if (pose === 'hold') {
+    // Reaching inward to restrain the invader
+    gfx.fillRect(-10.8, -22.2 + bounceY, 3.6, 8.2);
+    gfx.fillRect(7.2, -22.2 + bounceY, 3.6, 8.2);
+    gfx.fillStyle(skin, 1);
+    fillFastCircle(gfx, -9.0, -13.2 + bounceY, 2.0, 8);
+    fillFastCircle(gfx, 9.0, -13.2 + bounceY, 2.0, 8);
+  } else if (pose === 'chase') {
+    // Vigorous sprint swing with forward grabbing reach
+    gfx.fillRect(-10.2, -22.6 + bounceY - armSwing * 0.7, 3.2, 8.0);
+    gfx.fillRect(7.0, -24.2 + bounceY + armSwing * 0.7, 3.2, 9.0);
+    gfx.fillStyle(skin, 1);
+    fillFastCircle(gfx, -8.6, -14.2 + bounceY - armSwing * 0.7, 1.9, 8);
+    fillFastCircle(gfx, 8.6, -15.0 + bounceY + armSwing * 0.7, 1.9, 8);
+  } else {
+    // Steady guard stance at entrance posts
+    gfx.fillRect(-10.4, -22.0 + bounceY, 3.0, 8.2);
+    gfx.fillRect(7.4, -22.0 + bounceY, 3.0, 8.2);
+    gfx.fillStyle(skin, 1);
+    fillFastCircle(gfx, -8.9, -13.4 + bounceY, 1.9, 8);
+    fillFastCircle(gfx, 8.9, -13.4 + bounceY, 1.9, 8);
+  }
+
+  // Neck & head
+  gfx.fillStyle(skin, 1);
+  gfx.fillRect(-2.1, -26.2 + bounceY, 4.2, 2.9);
+  fillFastCircle(gfx, 0, -30.8 + bounceY, 6.4, 12);
+
+  // Dark tactical sunglasses
+  gfx.fillStyle(0x101318, 0.96);
+  gfx.fillRect(-4.6, -32.2 + bounceY, 3.8, 2.2);
+  gfx.fillRect(0.8, -32.2 + bounceY, 3.8, 2.2);
+  gfx.fillRect(-1.0, -31.8 + bounceY, 2.0, 0.9);
+
+  // Coiled radio earpiece on right ear
+  gfx.lineStyle(1.2, 0xCBD5E1, 0.9);
+  gfx.lineBetween(5.4, -30.2 + bounceY, 6.6, -24.6 + bounceY);
+
+  // Security tactical peaked cap & silver badge
+  gfx.fillStyle(0x121824, 1);
+  fillFastDome(gfx, 0, -32.2 + bounceY, 6.7, Math.PI, Math.PI * 2, 8);
+  gfx.fillStyle(0x0A0E16, 1);
+  fillFastBevelRect(gfx, -5.8, -33.2 + bounceY, 11.6, 2.2, 0.8);
+  gfx.fillStyle(0xCBD5E1, 0.95);
+  fillFastCircle(gfx, 0, -35.2 + bounceY, 1.3, 8);
+}
+
+/**
+ * Draws an excited pitch-invading spectator wearing a red hoodie & gold scarf,
+ * arms waving wildly while sprinting or held down once caught.
+ * Strictly uses zero-Earcut GPU primitives.
+ */
+export function drawPitchInvader(
+  gfx: Phaser.GameObjects.Graphics,
+  animPhase: number,
+  isMoving: boolean,
+  isCaught = false
+): void {
+  gfx.clear();
+
+  const stride = isMoving ? Math.sin(animPhase * 19) : 0;
+  const legSwing = stride * 4.6;
+  const bounceY = isMoving ? -Math.abs(stride) * 2.8 : 0;
+
+  // Ground shadow
+  gfx.fillStyle(0x101417, 0.42);
+  fillFastEllipse(gfx, 0, 5.5, 11.5, 5.2, 8);
+
+  // Blue jeans & white sneakers
+  gfx.fillStyle(0x2D4B73, 1);
+  gfx.fillRect(-4.6, -9.2 + bounceY + legSwing * 0.55, 3.7, 11.4 - legSwing * 0.2);
+  gfx.fillRect(0.9, -9.2 + bounceY - legSwing * 0.55, 3.7, 11.4 + legSwing * 0.2);
+  gfx.fillStyle(0xF1F5F9, 1);
+  fillFastBevelRect(gfx, -5.0, 1.2 + bounceY + legSwing * 0.7, 4.6, 3.2, 1.0);
+  fillFastBevelRect(gfx, 0.4, 1.2 + bounceY - legSwing * 0.7, 4.6, 3.2, 1.0);
+
+  // Red supporter hoodie torso
+  gfx.fillStyle(0xE03A3E, 1);
+  fillFastBevelRect(gfx, -6.8, -22.8 + bounceY, 13.6, 14.5, 2.2);
+
+  // Trailing golden fan scarf
+  gfx.fillStyle(0xFFD166, 0.96);
+  fillFastBevelRect(gfx, -5.2, -23.4 + bounceY, 10.4, 3.2, 1.0);
+  const scarfFlutter = isMoving ? Math.sin(animPhase * 14) * 2.2 : 0;
+  gfx.fillTriangle(-4.5, -21.0 + bounceY, -1.2, -21.0 + bounceY, -7.8, -11.5 + bounceY + scarfFlutter);
+
+  // Arms: waving wildly above head vs restrained when caught
+  const skin = 0xF3CCA4;
+  gfx.fillStyle(0xE03A3E, 1);
+  if (isCaught) {
+    gfx.fillRect(-9.2, -21.2 + bounceY, 2.9, 8.0);
+    gfx.fillRect(6.3, -21.2 + bounceY, 2.9, 8.0);
+    gfx.fillStyle(skin, 1);
+    fillFastCircle(gfx, -7.8, -13.0 + bounceY, 1.8, 8);
+    fillFastCircle(gfx, 7.8, -13.0 + bounceY, 1.8, 8);
+  } else {
+    const waveL = Math.sin(animPhase * 17) * 2.2;
+    const waveR = Math.cos(animPhase * 17) * 2.2;
+    gfx.fillRect(-9.8, -33.2 + bounceY + waveL, 3.0, 11.4);
+    gfx.fillRect(6.8, -33.2 + bounceY + waveR, 3.0, 11.4);
+    gfx.fillStyle(skin, 1);
+    fillFastCircle(gfx, -8.3, -34.2 + bounceY + waveL, 1.9, 8);
+    fillFastCircle(gfx, 8.3, -34.2 + bounceY + waveR, 1.9, 8);
+  }
+
+  // Head & shouting expression
+  gfx.fillStyle(skin, 1);
+  gfx.fillRect(-1.8, -25.4 + bounceY, 3.6, 2.6);
+  fillFastCircle(gfx, 0, -29.8 + bounceY, 6.0, 12);
+
+  // Wide eyes
+  gfx.fillStyle(0xFFFFFF, 0.96);
+  gfx.fillRect(-2.8, -31.0 + bounceY, 1.9, 1.7);
+  gfx.fillRect(0.9, -31.0 + bounceY, 1.9, 1.7);
+  gfx.fillStyle(0x161618, 1);
+  gfx.fillRect(-2.3, -30.7 + bounceY, 1.1, 1.2);
+  gfx.fillRect(1.3, -30.7 + bounceY, 1.1, 1.2);
+
+  // Shouting wide-open mouth
+  gfx.fillStyle(0x7A1616, 1);
+  fillFastEllipse(gfx, 0, -26.8 + bounceY, isCaught ? 1.5 : 2.1, isCaught ? 1.1 : 1.7, 8);
+
+  // Messy dark spiky hair
+  gfx.fillStyle(0x241913, 1);
+  fillFastDome(gfx, 0, -30.6 + bounceY, 6.1, Math.PI * 0.9, Math.PI * 2.1, 8);
+  gfx.fillTriangle(-4.0, -34.8 + bounceY, -1.5, -38.0 + bounceY, 0.5, -35.4 + bounceY);
+  gfx.fillTriangle(0.2, -35.6 + bounceY, 2.4, -38.4 + bounceY, 4.4, -34.6 + bounceY);
+}
