@@ -51,6 +51,8 @@ export interface PersistedGameData {
   matchHistory: MatchRecord[];
   trainingHistory: TrainingSession[];
   stadiumTime?: StadiumTimeOfDay;
+  jumbotronText?: string;
+  jumbotronImageDataUrl?: string | null;
   goldenBallUnlocked?: boolean;
   goldenBallActive?: boolean;
   legendDribblerUnlocked?: boolean;

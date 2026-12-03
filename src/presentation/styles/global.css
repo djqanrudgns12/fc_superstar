@@ -1645,3 +1645,217 @@ h3 { font-size: var(--font-size-lg); }
     transform: translateY(0) scale(1);
   }
 }
+
+/* ── In-Game HUD Action Group (Tactic, Jumbotron, Substitute, Pause) ── */
+.hud-actions-group {
+  position: absolute;
+  right: var(--space-4);
+  top: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-actions-group .hud-pause-btn {
+  position: static;
+}
+
+.hud-action-btn {
+  background: rgba(255, 252, 247, 0.14);
+  border: 1px solid rgba(255, 252, 247, 0.22);
+  color: #FFFCF7;
+  padding: 6px 12px;
+  border-radius: var(--radius-small);
+  font-family: var(--font-family);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 44px;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.hud-action-btn:hover {
+  background: rgba(255, 252, 247, 0.24);
+}
+
+.hud-action-btn.alert {
+  background: rgba(239, 68, 68, 0.34);
+  border-color: rgba(252, 165, 165, 0.85);
+  color: #FEF2F2;
+}
+
+.hud-action-btn.tactic-attack {
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #FECACA;
+}
+
+.hud-action-btn.tactic-defense {
+  border-color: rgba(96, 165, 250, 0.65);
+  color: #BFDBFE;
+}
+
+/* ── Substitution Modal ── */
+.sub-modal-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.sub-col-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--color-text-muted);
+  margin-bottom: 6px;
+  letter-spacing: 0.04em;
+}
+
+.sub-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.sub-list-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-family: var(--font-family);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.sub-list-item:hover {
+  border-color: rgba(184, 155, 104, 0.65);
+}
+
+.sub-list-item.selected {
+  border-color: var(--color-accent-gold);
+  background: rgba(184, 155, 104, 0.16);
+}
+
+.sub-pos-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(27, 26, 24, 0.08);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.sub-card-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.sub-card-pill.yellow {
+  background: #FDE047;
+  color: #1A1A1A;
+}
+
+.sub-card-pill.red {
+  background: #EF4444;
+  color: #FFFFFF;
+}
+
+/* ── Custom Jumbotron Editor Modal ── */
+.jumbotron-preview-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: linear-gradient(160deg, #0D121D 0%, #161F30 100%);
+  border: 2px solid #D4AF37;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  min-height: 96px;
+}
+
+.jumbotron-preview-media {
+  width: 112px;
+  height: 72px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(184, 155, 104, 0.45);
+  background: #090D14;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.jumbotron-preview-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.jumbotron-preview-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.jumbotron-preview-headline {
+  font-size: 12px;
+  font-weight: 800;
+  color: #D4AF37;
+  letter-spacing: 0.03em;
+  word-break: break-word;
+}
+
+.jumbotron-preview-score {
+  font-size: 24px;
+  font-weight: 900;
+  color: #FFFFFF;
+  line-height: 1.2;
+  margin-top: 2px;
+}
+
+.jumbotron-preview-timer {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4CD964;
+}
+
+.jumbotron-field {
+  margin-bottom: 12px;
+}
+
+.jumbotron-field label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  margin-bottom: 5px;
+}
+
+.modal-text-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-hairline);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-family: var(--font-family);
+  font-size: 13px;
+}
+
+.modal-text-input:focus {
+  outline: none;
+  border-color: var(--color-accent-gold);
+}

@@ -1,20 +1,54 @@
 import { APP_META } from '../../shared/config/appMeta';
 import { gameStore } from '../../infrastructure/stores/gameStore';
-import type { MatchRecord, MatchResult } from '../../shared/types/index';
-import { createModal, UI_SVGS } from './components';
+import type { MatchRecord, MatchResult, TacticalMentality } from '../../shared/types/index';
+import { createModal, UI_SVGS, showToast } from './components';
+import { openJumbotronEditorModal } from './JumbotronModal';
+
+export interface SubStarterItem {
+  actorId: string;
+  name: string;
+  position: string;
+  grade: number;
+  jerseyNumber: number;
+  yellowCards: number;
+  isSentOff: boolean;
+}
+
+export interface SubBenchItem {
+  id: string;
+  name: string;
+  position: string;
+  grade: number;
+  overall: number;
+}
+
+export interface SubstitutionStatePayload {
+  starters: SubStarterItem[];
+  bench: SubBenchItem[];
+  subsRemaining: number;
+  userTactic: TacticalMentality;
+}
 
 export class InGameHUD {
   private container: HTMLElement;
   private scoreEl!: HTMLElement;
   private timerEl!: HTMLElement;
   private playerInfoEl!: HTMLElement;
+  private subBtnEl: HTMLElement | null = null;
+  private tacticBtnEl: HTMLElement | null = null;
   private surrenderModalEl: HTMLElement | null = null;
   private pauseModalEl: HTMLElement | null = null;
+  private subModalEl: HTMLElement | null = null;
+  private jumboModalEl: HTMLElement | null = null;
+  private keyListenerBound = false;
 
   private onPauseCallback?: () => void;
   private onResumeCallback?: () => void;
   private onSurrenderCallback?: () => void;
   private onQuitCallback?: () => void;
+  private onGetSubStateCallback?: () => SubstitutionStatePayload | null;
+  private onSubstituteCallback?: (outActorId: string, inPlayerId: string) => boolean;
+  private onCycleTacticCallback?: () => TacticalMentality;
 
   constructor(containerId = 'game-hud') {
     const el = document.getElementById(containerId);
@@ -27,11 +61,17 @@ export class InGameHUD {
     onResume: () => void;
     onSurrender: () => void;
     onQuit: () => void;
+    onGetSubState?: () => SubstitutionStatePayload | null;
+    onSubstitute?: (outActorId: string, inPlayerId: string) => boolean;
+    onCycleTactic?: () => TacticalMentality;
   }) {
     this.onPauseCallback = callbacks.onPause;
     this.onResumeCallback = callbacks.onResume;
     this.onSurrenderCallback = callbacks.onSurrender;
     this.onQuitCallback = callbacks.onQuit;
+    this.onGetSubStateCallback = callbacks.onGetSubState;
+    this.onSubstituteCallback = callbacks.onSubstitute;
+    this.onCycleTacticCallback = callbacks.onCycleTactic;
 
     this.container.innerHTML = `
       <div class="hud-top-bar">
@@ -44,7 +84,12 @@ export class InGameHUD {
         <span class="hud-score num" id="hud-score">0 : 0</span>
         <span class="hud-team-name">AI FC</span>
         <span class="hud-timer num" id="hud-timer">00:00 [1H]</span>
-        <button class="hud-pause-btn" id="btn-pause" style="display:inline-flex;align-items:center;gap:6px;">${UI_SVGS.pause}<span>일시정지</span></button>
+        <div class="hud-actions-group">
+          <button type="button" class="hud-action-btn" id="btn-tactic">전술: 균형</button>
+          <button type="button" class="hud-action-btn" id="btn-jumbotron">전광판</button>
+          <button type="button" class="hud-action-btn" id="btn-sub">교체 (5)</button>
+          <button type="button" class="hud-pause-btn" id="btn-pause" style="display:inline-flex;align-items:center;gap:6px;">${UI_SVGS.pause}<span>일시정지</span></button>
+        </div>
       </div>
 
       <div class="hud-bottom-bar">
@@ -52,7 +97,7 @@ export class InGameHUD {
           선수: -
         </div>
         <div class="hud-controls" id="hud-controls-text">
-          <span style="color:#B89B68;font-weight:700;">[조작 가이드]</span> W,A,S,D: 이동 | R: 패스 | E: 슛(차징) | Q: 태클 | C: GK다이빙 | X: 시점전환(하늘고정/3인칭) | 5점 선취 승리
+          <span style="color:#B89B68;font-weight:700;">[조작 가이드]</span> W,A,S,D: 이동 | R: 패스 | E: 슛(차징) | Q: 태클 | C: GK다이빙 | X: 시점전환 | B: 교체 | T: 전술 | 5점 선취 승리
         </div>
       </div>
     `;
@@ -63,9 +108,26 @@ export class InGameHUD {
     this.scoreEl = this.container.querySelector('#hud-score')!;
     this.timerEl = this.container.querySelector('#hud-timer')!;
     this.playerInfoEl = this.container.querySelector('#hud-player')!;
+    this.subBtnEl = this.container.querySelector('#btn-sub');
+    this.tacticBtnEl = this.container.querySelector('#btn-tactic');
 
     this.container.querySelector('#btn-pause')?.addEventListener('click', () => {
       this.showPauseModal();
+    });
+
+    this.subBtnEl?.addEventListener('click', () => {
+      this.showSubstitutionModal();
+    });
+
+    this.tacticBtnEl?.addEventListener('click', () => {
+      if (this.onCycleTacticCallback) {
+        const next = this.onCycleTacticCallback();
+        this.updateTacticButton(next);
+      }
+    });
+
+    this.container.querySelector('#btn-jumbotron')?.addEventListener('click', () => {
+      this.showJumbotronModal();
     });
 
     this.setupEventListeners();
@@ -85,6 +147,26 @@ export class InGameHUD {
       this.pauseModalEl.remove();
       this.pauseModalEl = null;
     }
+    if (this.subModalEl) {
+      this.subModalEl.remove();
+      this.subModalEl = null;
+    }
+    if (this.jumboModalEl) {
+      this.jumboModalEl.remove();
+      this.jumboModalEl = null;
+    }
+  }
+
+  private updateTacticButton(tactic: TacticalMentality) {
+    if (!this.tacticBtnEl) return;
+    const labels: Record<TacticalMentality, string> = {
+      balanced: '전술: 균형',
+      attack: '전술: 공격',
+      defense: '전술: 수비',
+    };
+    this.tacticBtnEl.textContent = labels[tactic] || '전술: 균형';
+    this.tacticBtnEl.classList.toggle('tactic-attack', tactic === 'attack');
+    this.tacticBtnEl.classList.toggle('tactic-defense', tactic === 'defense');
   }
 
   private setupEventListeners() {
@@ -113,6 +195,20 @@ export class InGameHUD {
       this.updatePlayerInfo(name, grade, position, playerNum, jerseyNumber);
     }) as EventListener);
 
+    window.addEventListener('game:squad-status', ((e: CustomEvent) => {
+      const { subsRemaining, hasCardAlert } = e.detail || {};
+      if (this.subBtnEl && typeof subsRemaining === 'number') {
+        this.subBtnEl.textContent = `교체 (${subsRemaining})`;
+        this.subBtnEl.classList.toggle('alert', Boolean(hasCardAlert));
+      }
+    }) as EventListener);
+
+    window.addEventListener('game:tactic-update', ((e: CustomEvent) => {
+      if (e.detail?.tactic) {
+        this.updateTacticButton(e.detail.tactic);
+      }
+    }) as EventListener);
+
     window.addEventListener('game:surrender-prompt', (() => {
       this.showSurrenderModal();
     }) as EventListener);
@@ -121,6 +217,174 @@ export class InGameHUD {
       const { userScore, aiScore, result, events } = e.detail;
       this.handleMatchEnd(userScore, aiScore, result, events);
     }) as EventListener);
+
+    if (!this.keyListenerBound) {
+      this.keyListenerBound = true;
+      window.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (this.container.style.display !== 'block') return;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+        if (this.pauseModalEl || this.subModalEl || this.jumboModalEl || this.surrenderModalEl) return;
+
+        if (e.code === 'KeyB') {
+          e.preventDefault();
+          this.showSubstitutionModal();
+        } else if (e.code === 'KeyT') {
+          e.preventDefault();
+          if (this.onCycleTacticCallback) {
+            const next = this.onCycleTacticCallback();
+            this.updateTacticButton(next);
+          }
+        }
+      });
+    }
+  }
+
+  public showJumbotronModal() {
+    if (this.jumboModalEl) return;
+    if (this.onPauseCallback) this.onPauseCallback();
+    this.jumboModalEl = openJumbotronEditorModal(() => {
+      this.jumboModalEl = null;
+      if (!this.pauseModalEl && !this.subModalEl && this.onResumeCallback) {
+        this.onResumeCallback();
+      }
+    });
+  }
+
+  public showSubstitutionModal() {
+    if (this.subModalEl || !this.onGetSubStateCallback) return;
+    const state = this.onGetSubStateCallback();
+    if (!state) return;
+
+    if (this.onPauseCallback) this.onPauseCallback();
+
+    const modal = document.createElement('div');
+    modal.className = 'modal-overlay';
+    document.body.appendChild(modal);
+    this.subModalEl = modal;
+
+    // Pre-select any player carrying a red or yellow card first
+    const flaggedStarter =
+      state.starters.find((s) => s.isSentOff) ||
+      state.starters.find((s) => s.yellowCards > 0) ||
+      state.starters[0];
+
+    let selectedOutId: string | null = flaggedStarter?.actorId ?? null;
+    let selectedInId: string | null = state.bench[0]?.id ?? null;
+
+    const closeSubModal = () => {
+      modal.remove();
+      this.subModalEl = null;
+      if (!this.pauseModalEl && !this.jumboModalEl && this.onResumeCallback) {
+        this.onResumeCallback();
+      }
+    };
+
+    const renderSubContent = () => {
+      const latest = this.onGetSubStateCallback?.() || state;
+      const canSub = Boolean(latest.subsRemaining > 0 && selectedOutId && selectedInId);
+
+      const startersHtml = latest.starters
+        .map((s) => {
+          const isSel = s.actorId === selectedOutId;
+          const cardPill = s.isSentOff
+            ? `<span class="sub-card-pill red">퇴장</span>`
+            : s.yellowCards > 0
+              ? `<span class="sub-card-pill yellow">경고</span>`
+              : '';
+          return `
+            <button type="button" class="sub-list-item ${isSel ? 'selected' : ''}" data-out-id="${s.actorId}">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="sub-pos-tag">${s.position}</span>
+                <strong>#${s.jerseyNumber} ${s.name}</strong>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                ${cardPill}
+                <span style="font-size:11px;color:var(--color-text-muted);">★${s.grade}</span>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+
+      const benchHtml =
+        latest.bench.length > 0
+          ? latest.bench
+              .map((b) => {
+                const isSel = b.id === selectedInId;
+                return `
+                  <button type="button" class="sub-list-item ${isSel ? 'selected' : ''}" data-in-id="${b.id}">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="sub-pos-tag">${b.position}</span>
+                      <strong>${b.name}</strong>
+                    </div>
+                    <span style="font-size:11px;color:var(--color-text-muted);">OVR ${b.overall} · ★${b.grade}</span>
+                  </button>
+                `;
+              })
+              .join('')
+          : `<div style="padding:16px;font-size:12px;color:var(--color-text-muted);text-align:center;">대기 중인 교체 선수가 없습니다.</div>`;
+
+      modal.innerHTML = `
+        <div class="modal-content" style="max-width:620px;">
+          <div class="modal-title">선수 교체 (남은 교체 횟수: ${latest.subsRemaining}회)</div>
+          <div style="font-size:12px;color:var(--color-text-muted);text-align:center;margin-bottom:12px;">
+            경고 또는 퇴장 조치된 선수나 체력이 필요한 선수를 선택해 교체하세요.
+          </div>
+
+          <div class="sub-modal-grid">
+            <div>
+              <div class="sub-col-title">출전 선수 (OUT)</div>
+              <div class="sub-col-list">${startersHtml}</div>
+            </div>
+            <div>
+              <div class="sub-col-title">교체 대기 명단 (IN)</div>
+              <div class="sub-col-list">${benchHtml}</div>
+            </div>
+          </div>
+
+          <div class="modal-actions" style="margin-top:16px;">
+            <button type="button" class="btn btn-primary" id="btn-confirm-sub" ${canSub ? '' : 'disabled'}>
+              선수 교체 실행
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-close-sub">닫기</button>
+          </div>
+        </div>
+      `;
+
+      modal.querySelectorAll('[data-out-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          selectedOutId = (el as HTMLElement).dataset.outId || null;
+          renderSubContent();
+        });
+      });
+
+      modal.querySelectorAll('[data-in-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          selectedInId = (el as HTMLElement).dataset.inId || null;
+          renderSubContent();
+        });
+      });
+
+      modal.querySelector('#btn-confirm-sub')?.addEventListener('click', () => {
+        if (!selectedOutId || !selectedInId || !this.onSubstituteCallback) return;
+        const ok = this.onSubstituteCallback(selectedOutId, selectedInId);
+        if (ok) {
+          showToast('선수 교체가 완료되었습니다.', 'success');
+          closeSubModal();
+        } else {
+          showToast('선수를 교체할 수 없습니다.', 'warning');
+        }
+      });
+
+      modal.querySelector('#btn-close-sub')?.addEventListener('click', closeSubModal);
+    };
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeSubModal();
+    });
+
+    renderSubContent();
   }
 
   public updateScore(userScore: number, aiScore: number) {
@@ -161,7 +425,7 @@ export class InGameHUD {
         `;
       } else {
         controlsEl.innerHTML = `
-          <span style="color:#B89B68;font-weight:700;">[조작 가이드]</span> W,A,S,D: 이동 | R: 패스 | E: 슛(차징) | Q: 태클 | C: GK다이빙 | X: 시점전환(하늘고정/3인칭) | 5점 선취 승리
+          <span style="color:#B89B68;font-weight:700;">[조작 가이드]</span> W,A,S,D: 이동 | R: 패스 | E: 슛(차징) | Q: 태클 | C: GK다이빙 | X: 시점전환 | B: 교체 | T: 전술 | 5점 선취 승리
         `;
       }
     }

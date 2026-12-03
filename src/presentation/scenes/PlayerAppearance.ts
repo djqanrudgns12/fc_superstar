@@ -463,7 +463,7 @@ export function drawDetailedReferee(
   gfx: Phaser.GameObjects.Graphics,
   animPhase: number,
   isMoving: boolean,
-  signalState: 'none' | 'whistle' | 'yellow_card' | 'point_left' | 'point_right',
+  signalState: 'none' | 'whistle' | 'yellow_card' | 'red_card' | 'point_left' | 'point_right',
   isLinesman = false,
   flagUp = false
 ): void {
@@ -520,16 +520,16 @@ export function drawDetailedReferee(
     gfx.fillRect(-9.4, -16.2 + bounceY, 2.8, 3.8);
   }
 
-  // Right Arm (Yellow card / Point right / Linesman checkered flag!)
+  // Right Arm (Yellow card / Red card / Point right / Linesman checkered flag!)
   gfx.fillStyle(shirtColor, 1);
-  if (signalState === 'yellow_card') {
+  if (signalState === 'yellow_card' || signalState === 'red_card') {
     gfx.fillRect(5.8, -32.0 + bounceY, 3.2, 9.5);
     gfx.fillStyle(skin, 1);
     fillFastCircle(gfx, 7.4, -33.0 + bounceY, 1.8, 8);
-    // Bright Yellow Card held high!
+    // Bright Yellow or Crimson Red Card held high!
     gfx.fillStyle(0x1A1A1A, 0.85);
     gfx.fillRect(4.8, -41.9 + bounceY, 6.2, 8.4);
-    gfx.fillStyle(0xFFE600, 1);
+    gfx.fillStyle(signalState === 'red_card' ? 0xEF4444 : 0xFFE600, 1);
     gfx.fillRect(5.3, -41.4 + bounceY, 5.2, 7.4);
   } else if (signalState === 'point_right') {
     gfx.fillRect(6.5, -23.2 + bounceY, 8.0, 3.2);

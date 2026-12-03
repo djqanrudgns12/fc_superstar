@@ -516,6 +516,7 @@ export interface GameActions {
   recordTraining: (session: TrainingSession) => void;
   applyTrainingResult: (playerId: string, type: TrainingType, gain: number) => void;
   setStadiumTime: (time: StadiumTimeOfDay) => void;
+  setJumbotronConfig: (text: string, imageDataUrl: string | null) => void;
   triggerCrestEasterEgg: () => { firstUnlock: boolean; goldenBallActive: boolean; bonusCoins: number };
   claimPerfectTrainingReward: () => { firstTime: boolean; bonusCoins: number; unlockedSecretLegend: boolean };
   unlockSecretLegend: () => boolean;
@@ -542,6 +543,8 @@ function extractPersistedData(state: GameState): PersistedGameData {
     allPlayers: state.allPlayers,
     shopCatalog: state.shopCatalog,
     stadiumTime: state.stadiumTime,
+    jumbotronText: state.jumbotronText,
+    jumbotronImageDataUrl: state.jumbotronImageDataUrl,
     goldenBallUnlocked: state.goldenBallUnlocked,
     goldenBallActive: state.goldenBallActive,
     legendDribblerUnlocked: state.legendDribblerUnlocked,
@@ -615,6 +618,8 @@ function reconcileSavedState(saved: PersistedGameData): PersistedGameData {
     matchHistory: saved.matchHistory || [],
     trainingHistory: saved.trainingHistory || [],
     stadiumTime: validTime,
+    jumbotronText: typeof saved.jumbotronText === 'string' ? saved.jumbotronText.slice(0, 36) : '',
+    jumbotronImageDataUrl: typeof saved.jumbotronImageDataUrl === 'string' && saved.jumbotronImageDataUrl.length > 0 ? saved.jumbotronImageDataUrl : null,
     goldenBallUnlocked: Boolean(saved.goldenBallUnlocked),
     goldenBallActive: Boolean(saved.goldenBallActive),
     legendDribblerUnlocked: Boolean(saved.legendDribblerUnlocked),
@@ -655,6 +660,8 @@ function buildFreshGameData(): PersistedGameData {
     matchHistory: [],
     trainingHistory: [],
     stadiumTime: 'day',
+    jumbotronText: '',
+    jumbotronImageDataUrl: null,
     goldenBallUnlocked: false,
     goldenBallActive: false,
     legendDribblerUnlocked: false,
@@ -682,6 +689,8 @@ export const gameStore = createStore<GameStore>((set, get) => ({
   matchHistory: [],
   trainingHistory: [],
   stadiumTime: 'day' as StadiumTimeOfDay,
+  jumbotronText: '',
+  jumbotronImageDataUrl: null,
   goldenBallUnlocked: false,
   goldenBallActive: false,
   legendDribblerUnlocked: false,
@@ -757,6 +766,19 @@ export const gameStore = createStore<GameStore>((set, get) => ({
   setStadiumTime: (time: StadiumTimeOfDay) => {
     set({ stadiumTime: time });
     saveToStorage(get());
+  },
+
+  /* ── Custom Stadium Jumbotron (Text + Image) ── */
+  setJumbotronConfig: (text: string, imageDataUrl: string | null) => {
+    const cleanText = text.trim().slice(0, 36);
+    const cleanImg = imageDataUrl && imageDataUrl.trim().length > 0 ? imageDataUrl.trim() : null;
+    set({ jumbotronText: cleanText, jumbotronImageDataUrl: cleanImg });
+    saveToStorage(get());
+    window.dispatchEvent(
+      new CustomEvent('app:jumbotron-updated', {
+        detail: { text: cleanText, imageDataUrl: cleanImg },
+      })
+    );
   },
 
   /* ── Easter Egg: Club Crest Rapid-Tap (Secret Owner Fund + Golden Ball Toggle) ── */

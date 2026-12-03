@@ -1,6 +1,7 @@
 import { APP_META } from '../../../shared/config/appMeta';
 import { gameStore } from '../../../infrastructure/stores/gameStore';
 import { formatCoins, showToast } from '../components';
+import { openJumbotronEditorModal } from '../JumbotronModal';
 import { resolvePlayerVisualProfile } from '../../scenes/PlayerAppearance';
 import type { StadiumTimeOfDay } from '../../../shared/types/index';
 
@@ -643,6 +644,12 @@ export function renderHomeScreen(container: HTMLElement): void {
         })
         .join('');
 
+      const currentState = gameStore.getState();
+      const jumboTextLabel = currentState.jumbotronText
+        ? `"${currentState.jumbotronText}"`
+        : '기본 문구';
+      const jumboImgLabel = currentState.jumbotronImageDataUrl ? '이미지 삽입됨' : '이미지 없음';
+
       modal.innerHTML = `
         <div class="modal-content" style="max-width:440px;">
           <div class="modal-title" style="display:flex;align-items:center;justify-content:center;gap:8px;">
@@ -655,11 +662,27 @@ export function renderHomeScreen(container: HTMLElement): void {
           <div class="settings-time-list">
             ${cardsHtml}
           </div>
+          <div style="font-size:12px;font-weight:700;color:var(--color-text-muted);margin:16px 0 8px;letter-spacing:0.04em;">
+            경기장 전광판 (글 · 이미지 삽입)
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--color-border-hairline);background:var(--color-surface);">
+            <div style="font-size:12px;line-height:1.45;">
+              <div style="font-weight:700;color:var(--color-text-primary);">${jumboTextLabel}</div>
+              <div style="color:var(--color-text-muted);">${jumboImgLabel}</div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="open-jumbotron-editor" style="padding:8px 14px;font-size:12px;flex-shrink:0;">
+              전광판 편집
+            </button>
+          </div>
           <button type="button" class="btn btn-primary btn-block" id="close-settings-modal" style="margin-top:var(--space-4);">
             닫기
           </button>
         </div>
       `;
+
+      modal.querySelector('#open-jumbotron-editor')?.addEventListener('click', () => {
+        openJumbotronEditorModal(() => renderSettingsContent());
+      });
 
       modal.querySelectorAll('.settings-time-option').forEach((btn) => {
         btn.addEventListener('click', () => {

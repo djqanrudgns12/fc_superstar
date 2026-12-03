@@ -116,6 +116,27 @@ hud.init({
 
     gameStore.getState().navigate('home');
   },
+  onGetSubState: () => {
+    const matchScene = game.scene.getScene('MatchScene') as MatchScene;
+    if (matchScene && matchScene.scene.isActive()) {
+      return matchScene.getSubstitutionState();
+    }
+    return null;
+  },
+  onSubstitute: (outActorId: string, inPlayerId: string) => {
+    const matchScene = game.scene.getScene('MatchScene') as MatchScene;
+    if (matchScene && matchScene.scene.isActive()) {
+      return matchScene.substitutePlayer(outActorId, inPlayerId);
+    }
+    return false;
+  },
+  onCycleTactic: () => {
+    const matchScene = game.scene.getScene('MatchScene') as MatchScene;
+    if (matchScene && matchScene.scene.isActive()) {
+      return matchScene.cycleTacticalMentality();
+    }
+    return 'balanced';
+  },
 });
 
 // 5. Custom Event Listeners for Game Transitions

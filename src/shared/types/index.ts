@@ -11,6 +11,7 @@ export type AIDifficulty = 'easy' | 'normal' | 'hard';
 export type MatchResult = 'win' | 'loss' | 'draw' | 'surrender';
 export type TrainingType = 'strength' | 'stamina';
 export type StadiumTimeOfDay = 'day' | 'noon' | 'night';
+export type TacticalMentality = 'balanced' | 'attack' | 'defense';
 export type GameScreen = 'home' | 'squad' | 'shop' | 'formation' | 'training' | 'matchResult' | 'acquisition';
 
 // ── Player Stats ──
@@ -65,7 +66,7 @@ export interface UserTeam {
 
 // ── Match Record ──
 export interface MatchEvent {
-  type: 'goal' | 'foul' | 'save' | 'corner' | 'throwin';
+  type: 'goal' | 'foul' | 'save' | 'corner' | 'throwin' | 'card' | 'sub';
   minute: number;
   playerId?: string;
   team: 'user' | 'ai';
@@ -125,6 +126,8 @@ export interface GameState {
   matchHistory: MatchRecord[];
   trainingHistory: TrainingSession[];
   stadiumTime: StadiumTimeOfDay;
+  jumbotronText: string;
+  jumbotronImageDataUrl: string | null;
   goldenBallUnlocked: boolean;
   goldenBallActive: boolean;
   legendDribblerUnlocked: boolean;

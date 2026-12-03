@@ -50,8 +50,10 @@ import {
   type PlayerVisualProfile,
   type SecurityGuardPose,
 } from './PlayerAppearance';
-import type { Player, AIDifficulty, MatchResult, MatchEvent } from '../../shared/types/index';
+import type { Player, AIDifficulty, MatchResult, MatchEvent, TacticalMentality, Position } from '../../shared/types/index';
 import { gameStore } from '../../infrastructure/stores/gameStore';
+
+const PITCH_INVADER_CHANCE = 0.30;
 
 export interface MatchSceneInitData {
   userPlayers: Player[];
@@ -83,11 +85,14 @@ interface MatchActor {
   isControlled: boolean;
   hasBall: boolean;
   tackleCooldown: number;
+  yellowCards: number;
+  isSentOff: boolean;
   animTimer: number;
   container: Phaser.GameObjects.Container;
   shadow: Phaser.GameObjects.Graphics;
   bodyGfx: Phaser.GameObjects.Graphics;
   jerseyNumText: Phaser.GameObjects.Text;
+  cardBadgeGfx: Phaser.GameObjects.Graphics;
   ring: Phaser.GameObjects.Graphics;
   gaugeGfx: Phaser.GameObjects.Graphics;
   tagText: Phaser.GameObjects.Text;
@@ -100,7 +105,7 @@ interface RefereeActor {
   vx: number;
   vy: number;
   animTimer: number;
-  signalState: 'none' | 'whistle' | 'yellow_card' | 'point_left' | 'point_right';
+  signalState: 'none' | 'whistle' | 'yellow_card' | 'red_card' | 'point_left' | 'point_right';
   signalTimerMs: number;
   isLinesman: boolean;
   flagUp: boolean;
@@ -268,6 +273,22 @@ export class MatchScene extends Phaser.Scene {
   private pitchInvasionTimerMs = 0;
   private pendingInvasionKickoffTeam: 'user' | 'ai' = 'ai';
 
+  // Substitutes & Tactical Mentality
+  private userBench: Player[] = [];
+  private aiBench: Player[] = [];
+  private userSubsRemaining = 5;
+  private aiSubsRemaining = 5;
+  private userTactic: TacticalMentality = 'balanced';
+
+  // Customizable Jumbotron Display Objects
+  private jumbotronContainer!: Phaser.GameObjects.Container;
+  private jumbotronFrameGfx!: Phaser.GameObjects.Graphics;
+  private jumbotronImageSprite: Phaser.GameObjects.Image | null = null;
+  private jumbotronImageTexKey: string | null = null;
+  private jumbotronTexSeq = 0;
+  private customJumbotronText = '';
+  private customJumbotronImageDataUrl: string | null = null;
+
   // ── 1P User Controls ──
   // Movement: W, A, S, D
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -395,6 +416,15 @@ export class MatchScene extends Phaser.Scene {
     this.pitchInvasionPhase = 'idle';
     this.pitchInvasionTimerMs = 0;
     this.pendingInvasionKickoffTeam = 'ai';
+    this.userBench = [];
+    this.aiBench = [];
+    this.userSubsRemaining = 5;
+    this.aiSubsRemaining = 5;
+    this.userTactic = 'balanced';
+    this.jumbotronImageSprite = null;
+    this.jumbotronImageTexKey = null;
+    this.customJumbotronText = gameStore.getState().jumbotronText || '';
+    this.customJumbotronImageDataUrl = gameStore.getState().jumbotronImageDataUrl || null;
     this.shotChargeP1 = 0;
     this.isChargingShotP1 = false;
     this.shotChargeP2 = 0;
@@ -445,6 +475,7 @@ export class MatchScene extends Phaser.Scene {
     // 3. Spawn Detailed Players (with faces, hairstyles, GK kits & jersey numbers)
     this.spawnTeam('user', this.initData.userLineup, this.initData.userPlayers);
     this.spawnTeam('ai', this.initData.aiLineup, this.initData.aiPlayers);
+    this.initSubstitutes();
 
     // 3-2. Spawn Main Referee (주심) & 2 Assistant Referees (부심)
     this.spawnReferees();
@@ -510,17 +541,22 @@ export class MatchScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.skillBannerContainer.add(this.skillBannerText);
 
-    // 6-3. In-World Grand Stadium Jumbotron (Positioned on the North Grandstand)
-    const jumbotronIso = worldToIso(PITCH_HALF_W, -220);
-    this.jumbotronTitleText = this.add.text(jumbotronIso.x, jumbotronIso.y - 25, APP_META.arenaName.toUpperCase(), {
+    // 6-3. In-World Grand Stadium Jumbotron (Supports custom text & uploaded image!)
+    const jumbotronIso = worldToIso(PITCH_HALF_W, -234);
+    this.jumbotronContainer = this.add.container(jumbotronIso.x, jumbotronIso.y).setDepth(15);
+    this.jumbotronFrameGfx = this.add.graphics();
+    this.jumbotronContainer.add(this.jumbotronFrameGfx);
+
+    this.jumbotronTitleText = this.add.text(0, -25, APP_META.arenaName.toUpperCase(), {
       fontFamily: 'Pretendard, sans-serif',
       fontSize: '12px',
       color: '#B89B68',
       fontStyle: 'bold',
       resolution: 2,
-    }).setOrigin(0.5).setDepth(15);
+    }).setOrigin(0.5);
+    this.jumbotronContainer.add(this.jumbotronTitleText);
 
-    this.jumbotronScoreText = this.add.text(jumbotronIso.x, jumbotronIso.y + 4, '0  -  0', {
+    this.jumbotronScoreText = this.add.text(0, 3, '0  -  0', {
       fontFamily: 'Pretendard, monospace',
       fontSize: '26px',
       color: '#FFFFFF',
@@ -528,15 +564,25 @@ export class MatchScene extends Phaser.Scene {
       stroke: '#000000',
       strokeThickness: 3,
       resolution: 2,
-    }).setOrigin(0.5).setDepth(16);
+    }).setOrigin(0.5);
+    this.jumbotronContainer.add(this.jumbotronScoreText);
 
-    this.jumbotronTimerText = this.add.text(jumbotronIso.x, jumbotronIso.y + 24, '00:00 [1H]', {
+    this.jumbotronTimerText = this.add.text(0, 25, '00:00 [1H]', {
       fontFamily: 'Pretendard, sans-serif',
       fontSize: '11px',
       color: '#4CD964',
       fontStyle: 'bold',
       resolution: 2,
-    }).setOrigin(0.5).setDepth(16);
+    }).setOrigin(0.5);
+    this.jumbotronContainer.add(this.jumbotronTimerText);
+
+    this.applyJumbotronConfig(this.customJumbotronText, this.customJumbotronImageDataUrl);
+
+    const onJumbotronUpdated = ((e: CustomEvent) => {
+      const detail = e.detail || {};
+      this.applyJumbotronConfig(detail.text || '', detail.imageDataUrl || null);
+    }) as EventListener;
+    window.addEventListener('app:jumbotron-updated', onJumbotronUpdated);
 
     // Keep viewport layout crisp on window resize
     const onResize = () => {
@@ -550,6 +596,11 @@ export class MatchScene extends Phaser.Scene {
     this.scale.on('resize', onResize);
     this.events.once('shutdown', () => {
       this.scale.off('resize', onResize);
+      window.removeEventListener('app:jumbotron-updated', onJumbotronUpdated);
+      if (this.jumbotronImageTexKey && this.textures.exists(this.jumbotronImageTexKey)) {
+        this.textures.remove(this.jumbotronImageTexKey);
+        this.jumbotronImageTexKey = null;
+      }
     });
 
     // 7. Camera Setup (Default: Fixed Sky View scaled cleanly for HiDPI)
@@ -561,6 +612,8 @@ export class MatchScene extends Phaser.Scene {
     // Emit initial status
     this.emitEvent('score-update', { userScore: 0, aiScore: 0 });
     this.emitEvent('time-update', { minutes: 0, seconds: 0, half: 1 });
+    this.emitEvent('tactic-update', { tactic: this.userTactic });
+    this.emitSquadStatus();
   }
 
   private setupInputs() {
@@ -805,6 +858,9 @@ export class MatchScene extends Phaser.Scene {
       }).setOrigin(0.5);
       container.add(nameText);
 
+      const cardBadgeGfx = this.add.graphics();
+      container.add(cardBadgeGfx);
+
       const actor: MatchActor = {
         id: `${team}_${i}_${player.id}`,
         name: player.name,
@@ -826,11 +882,14 @@ export class MatchScene extends Phaser.Scene {
         isControlled: false,
         hasBall: false,
         tackleCooldown: 0,
+        yellowCards: 0,
+        isSentOff: false,
         animTimer: Math.random() * 10,
         container,
         shadow,
         bodyGfx,
         jerseyNumText,
+        cardBadgeGfx,
         ring,
         gaugeGfx,
         tagText,
@@ -838,6 +897,312 @@ export class MatchScene extends Phaser.Scene {
       };
 
       this.actors.push(actor);
+    }
+  }
+
+  private buildReservePlayer(id: string, name: string, position: Position, grade: 1 | 2 | 3 | 4 | 5): Player {
+    const base = grade === 3 ? 79 : 74;
+    const isGK = position === 'GK';
+    return {
+      id,
+      name,
+      grade,
+      position,
+      isHidden: false,
+      shopPrice: null,
+      stats: {
+        speed: isGK ? 62 : base + 4,
+        shooting: isGK ? 35 : (position === 'ST' || position === 'RW' ? base + 5 : base - 4),
+        passing: base + 2,
+        dribbling: isGK ? 45 : base + 3,
+        defense: position === 'CB' ? base + 6 : (isGK ? 55 : base - 4),
+        physical: base + 2,
+        strength: base + 1,
+        stamina: base + 5,
+        goalkeeping: isGK ? base + 7 : 25,
+      },
+      specialAbility: null,
+      specialAbilityDesc: null,
+      overall: base + 2,
+    };
+  }
+
+  private initSubstitutes() {
+    const usedUserIds = new Set(this.initData.userLineup.map((s) => s.playerId));
+    this.userBench = this.initData.userPlayers.filter((p) => !usedUserIds.has(p.id)).slice(0, 7);
+
+    const clubReserves: Player[] = [
+      this.buildReservePlayer('sub_res_st', '강태오', 'ST', 3),
+      this.buildReservePlayer('sub_res_rw', '민서준', 'RW', 3),
+      this.buildReservePlayer('sub_res_cm', '윤도현', 'CM', 3),
+      this.buildReservePlayer('sub_res_cb', '박건우', 'CB', 4),
+      this.buildReservePlayer('sub_res_gk', '정해성', 'GK', 4),
+    ];
+    for (const r of clubReserves) {
+      if (this.userBench.length >= 5) break;
+      if (!usedUserIds.has(r.id) && !this.userBench.some((b) => b.id === r.id)) {
+        this.userBench.push(r);
+      }
+    }
+
+    const usedAiIds = new Set(this.initData.aiLineup.map((s) => s.playerId));
+    this.aiBench = this.initData.aiPlayers.filter((p) => !usedAiIds.has(p.id)).slice(0, 5);
+    const aiReserves: Player[] = [
+      this.buildReservePlayer('ai_res_st', '루카스', 'ST', 3),
+      this.buildReservePlayer('ai_res_cm', '마테오', 'CM', 3),
+      this.buildReservePlayer('ai_res_cb', '디에고', 'CB', 4),
+      this.buildReservePlayer('ai_res_gk', '올리버', 'GK', 4),
+    ];
+    for (const r of aiReserves) {
+      if (this.aiBench.length >= 4) break;
+      if (!usedAiIds.has(r.id) && !this.aiBench.some((b) => b.id === r.id)) {
+        this.aiBench.push(r);
+      }
+    }
+  }
+
+  public getSubstitutionState() {
+    const starters = this.actors
+      .filter((a) => a.team === 'user')
+      .map((a) => ({
+        actorId: a.id,
+        name: a.name,
+        position: a.position,
+        grade: a.grade,
+        jerseyNumber: a.profile.jerseyNumber,
+        yellowCards: a.yellowCards,
+        isSentOff: a.isSentOff,
+      }));
+    return {
+      starters,
+      bench: this.userBench.map((b) => ({
+        id: b.id,
+        name: b.name,
+        position: b.position,
+        grade: b.grade,
+        overall: b.overall,
+      })),
+      subsRemaining: this.userSubsRemaining,
+      userTactic: this.userTactic,
+    };
+  }
+
+  private emitSquadStatus() {
+    const st = this.getSubstitutionState();
+    const hasCardAlert = st.starters.some((s) => s.yellowCards > 0 || s.isSentOff);
+    this.emitEvent('squad-status', { ...st, hasCardAlert });
+  }
+
+  private drawActorCardBadge(actor: MatchActor) {
+    actor.cardBadgeGfx.clear();
+    if (actor.yellowCards <= 0) return;
+    actor.cardBadgeGfx.fillStyle(0x16181D, 0.92);
+    actor.cardBadgeGfx.fillRect(-4, -5.5, 8, 11);
+    actor.cardBadgeGfx.fillStyle(actor.yellowCards >= 2 ? 0xEF4444 : 0xFFE600, 1);
+    actor.cardBadgeGfx.fillRect(-3, -4.5, 6, 9);
+  }
+
+  private applyActorReplacement(
+    outActor: MatchActor,
+    inPlayer: Player,
+    wasSentOff: boolean
+  ) {
+    const oldName = outActor.name;
+    const isUser = outActor.team === 'user';
+    const usedNums = new Set(
+      this.actors
+        .filter((a) => a.team === outActor.team && a !== outActor)
+        .map((a) => a.profile.jerseyNumber)
+    );
+    const newProfile = resolvePlayerVisualProfile(inPlayer.id, outActor.position, usedNums);
+
+    outActor.id = `${outActor.team}_sub_${Date.now()}_${inPlayer.id}`;
+    outActor.name = inPlayer.name;
+    outActor.grade = inPlayer.grade;
+    outActor.stats = inPlayer.stats;
+    outActor.specialAbility = inPlayer.specialAbility;
+    outActor.specialAbilityDesc = inPlayer.specialAbilityDesc;
+    outActor.profile = newProfile;
+    outActor.yellowCards = 0;
+    outActor.isSentOff = false;
+    outActor.tackleCooldown = 0;
+    outActor.vx = 0;
+    outActor.vy = 0;
+    outActor.cardBadgeGfx.clear();
+    (outActor as any)._lastDrawKey = '';
+
+    const primaryColor = isUser ? 0x245484 : 0xBA2D2D;
+    const accentTrim = isUser ? 0xD4AF37 : 0xEFEFEF;
+    const shortsColor = isUser ? 0xF2EFE9 : 0x1E1E22;
+    drawDetailedIsoPlayer(outActor.bodyGfx, {
+      primaryColor,
+      accentTrim,
+      shortsColor,
+      profile: newProfile,
+      animPhase: outActor.animTimer,
+      isMoving: false,
+      showFrontFace: true,
+    });
+    outActor.jerseyNumText.setText(`${newProfile.jerseyNumber}`);
+    outActor.nameText.setText(`#${newProfile.jerseyNumber} ${inPlayer.name}`);
+
+    if (wasSentOff) {
+      outActor.wx = PITCH_HALF_W + (isUser ? -58 : 58);
+      outActor.wy = 42;
+    }
+    outActor.container.setVisible(true);
+
+    return oldName;
+  }
+
+  public substitutePlayer(outActorId: string, inPlayerId: string): boolean {
+    if (this.userSubsRemaining <= 0) return false;
+    const outActor = this.actors.find((a) => a.team === 'user' && a.id === outActorId);
+    const benchIdx = this.userBench.findIndex((p) => p.id === inPlayerId);
+    if (!outActor || benchIdx < 0) return false;
+
+    const inPlayer = this.userBench.splice(benchIdx, 1)[0];
+    this.userSubsRemaining--;
+
+    const wasSentOff = outActor.isSentOff;
+    const oldName = this.applyActorReplacement(outActor, inPlayer, wasSentOff);
+
+    if (outActor === this.controlledActorP1) {
+      this.emitEvent('player-switch', {
+        name: outActor.name,
+        grade: outActor.grade,
+        position: outActor.position,
+        playerNum: 1,
+        jerseyNumber: outActor.profile.jerseyNumber,
+      });
+    }
+
+    this.matchEvents.push({
+      type: 'sub',
+      minute: Math.floor((this.elapsedRealSeconds / HALF_DURATION_SECONDS) * 45),
+      team: 'user',
+      description: `교체: ${oldName} OUT -> ${inPlayer.name} IN`,
+    });
+
+    this.showSkillBanner(`[교체] OUT ${oldName} -> IN ${inPlayer.name} (남은 교체 ${this.userSubsRemaining}회)`);
+    this.setJumbotronSpecialText(`SUB IN : ${inPlayer.name}`, `OUT : ${oldName}`, 2800);
+    this.emitSquadStatus();
+    return true;
+  }
+
+  private performAISubstitution(outActor: MatchActor) {
+    if (this.aiSubsRemaining <= 0 || this.aiBench.length === 0) return;
+    let pickIdx = this.aiBench.findIndex((p) => p.position === outActor.position);
+    if (pickIdx < 0) pickIdx = 0;
+    const inPlayer = this.aiBench.splice(pickIdx, 1)[0];
+    this.aiSubsRemaining--;
+
+    const oldName = this.applyActorReplacement(outActor, inPlayer, true);
+    this.matchEvents.push({
+      type: 'sub',
+      minute: Math.floor((this.elapsedRealSeconds / HALF_DURATION_SECONDS) * 45),
+      team: 'ai',
+      description: `상대 교체: ${oldName} OUT -> ${inPlayer.name} IN`,
+    });
+    this.showSkillBanner(`[상대 교체] OUT ${oldName} -> IN ${inPlayer.name}`);
+  }
+
+  public cycleTacticalMentality(): TacticalMentality {
+    const order: TacticalMentality[] = ['balanced', 'attack', 'defense'];
+    const next = order[(order.indexOf(this.userTactic) + 1) % order.length];
+    this.userTactic = next;
+    const labels: Record<TacticalMentality, string> = {
+      balanced: '균형 (점유율 & 밸런스)',
+      attack: '공격 (전방 압박 & 오버래핑)',
+      defense: '수비 (라인 내림 & 역습 대기)',
+    };
+    this.showSkillBanner(`[전술 변경] ${labels[next]}`);
+    this.emitEvent('tactic-update', { tactic: next });
+    return next;
+  }
+
+  public applyJumbotronConfig(text: string, imageDataUrl: string | null) {
+    this.customJumbotronText = (text || '').trim().slice(0, 36);
+    this.customJumbotronImageDataUrl = imageDataUrl && imageDataUrl.trim().length > 0 ? imageDataUrl.trim() : null;
+
+    if (!this.jumbotronContainer || !this.jumbotronFrameGfx) return;
+
+    const hasImage = Boolean(this.customJumbotronImageDataUrl);
+    const frameW = hasImage ? 256 : 196;
+    const frameH = 92;
+
+    this.jumbotronFrameGfx.clear();
+    this.jumbotronFrameGfx.fillStyle(0x0B0E16, 0.94);
+    fillFastBevelRect(this.jumbotronFrameGfx, -frameW * 0.5, -frameH * 0.5, frameW, frameH, 8);
+    this.jumbotronFrameGfx.lineStyle(2.2, 0xD4AF37, 0.92);
+    this.jumbotronFrameGfx.strokeRoundedRect(-frameW * 0.5, -frameH * 0.5, frameW, frameH, 8);
+
+    if (hasImage) {
+      this.jumbotronFrameGfx.fillStyle(0x141B29, 0.96);
+      fillFastBevelRect(this.jumbotronFrameGfx, -118, -36, 102, 72, 5);
+      this.jumbotronFrameGfx.lineStyle(1.4, 0x3A4A64, 0.9);
+      this.jumbotronFrameGfx.strokeRoundedRect(-118, -36, 102, 72, 5);
+    }
+
+    const textCenterX = hasImage ? 54 : 0;
+    if (this.jumbotronTitleText) {
+      this.jumbotronTitleText.setPosition(textCenterX, -25);
+      if (this.jumbotronOverrideMs <= 0) {
+        this.jumbotronTitleText.setText(this.customJumbotronText || APP_META.arenaName.toUpperCase());
+        this.jumbotronTitleText.setColor('#B89B68');
+      }
+      this.jumbotronTitleText.setFontSize(hasImage ? '10.5px' : '12px');
+    }
+    if (this.jumbotronScoreText) {
+      this.jumbotronScoreText.setPosition(textCenterX, 3);
+      this.jumbotronScoreText.setFontSize(hasImage ? '22px' : '26px');
+    }
+    if (this.jumbotronTimerText) {
+      this.jumbotronTimerText.setPosition(textCenterX, 26);
+    }
+
+    if (this.jumbotronImageSprite) {
+      this.jumbotronImageSprite.destroy();
+      this.jumbotronImageSprite = null;
+    }
+    if (this.jumbotronImageTexKey && this.textures.exists(this.jumbotronImageTexKey)) {
+      this.textures.remove(this.jumbotronImageTexKey);
+      this.jumbotronImageTexKey = null;
+    }
+
+    if (hasImage && this.customJumbotronImageDataUrl) {
+      const targetUrl = this.customJumbotronImageDataUrl;
+      const img = new Image();
+      if (/^https?:\/\//i.test(targetUrl)) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => {
+        if (!this.scene || !this.scene.isActive() || !this.jumbotronContainer) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = 200;
+        canvas.height = 136;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#0A0D14';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const scale = Math.min(canvas.width / (img.width || 200), canvas.height / (img.height || 136));
+        const dw = Math.max(1, (img.width || 200) * scale);
+        const dh = Math.max(1, (img.height || 136) * scale);
+        ctx.drawImage(img, (canvas.width - dw) * 0.5, (canvas.height - dh) * 0.5, dw, dh);
+
+        try {
+          ctx.getImageData(0, 0, 1, 1);
+        } catch {
+          return;
+        }
+
+        const key = `fc_custom_jumbo_tex_${++this.jumbotronTexSeq}`;
+        this.textures.addCanvas(key, canvas);
+        this.jumbotronImageTexKey = key;
+        this.jumbotronImageSprite = this.add.image(-67, 0, key).setDisplaySize(96, 66);
+        this.jumbotronContainer.add(this.jumbotronImageSprite);
+      };
+      img.src = targetUrl;
     }
   }
 
@@ -1223,7 +1588,7 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private setRefereeSignal(
-    state: 'none' | 'whistle' | 'yellow_card' | 'point_left' | 'point_right',
+    state: 'none' | 'whistle' | 'yellow_card' | 'red_card' | 'point_left' | 'point_right',
     durationMs = 1500,
     raiseLinesmanFlags = false
   ) {
@@ -1288,7 +1653,7 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private switchControlledPlayerP1() {
-    const userField = this.actors.filter((a) => a.team === 'user');
+    const userField = this.actors.filter((a) => a.team === 'user' && !a.isSentOff);
     let closest: MatchActor | null = null;
     let minDist = Infinity;
 
@@ -1307,7 +1672,7 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private switchControlledPlayerP2() {
-    const aiField = this.actors.filter((a) => a.team === 'ai');
+    const aiField = this.actors.filter((a) => a.team === 'ai' && !a.isSentOff);
     let closest: MatchActor | null = null;
     let minDist = Infinity;
 
@@ -1338,6 +1703,7 @@ export class MatchScene extends Phaser.Scene {
     this.lastKickCooldownMs = 0;
 
     for (const a of this.actors) {
+      if (a.isSentOff) continue;
       a.wx = a.baseWx;
       a.wy = a.baseWy;
       a.vx = 0;
@@ -1347,6 +1713,7 @@ export class MatchScene extends Phaser.Scene {
 
     // Push opposing players outside the center circle so kickoff is never swarmed
     for (const a of this.actors) {
+      if (a.isSentOff) continue;
       if (a.team !== team) {
         const dx = a.wx - PITCH_HALF_W;
         const dy = a.wy - PITCH_HALF_H;
@@ -1358,7 +1725,7 @@ export class MatchScene extends Phaser.Scene {
       }
     }
 
-    const kickers = this.actors.filter((a) => a.team === team && a.position !== 'GK');
+    const kickers = this.actors.filter((a) => a.team === team && !a.isSentOff && a.position !== 'GK');
     // Prefer striker or forwardmost player as kickoff taker
     kickers.sort((a, b) => (team === 'user' ? b.baseWx - a.baseWx : a.baseWx - b.baseWx));
     const kicker = kickers[0];
@@ -1470,7 +1837,7 @@ export class MatchScene extends Phaser.Scene {
     this.lastTouchActor = actor;
     this.fpKickAnimMs = 220;
 
-    const teammates = this.actors.filter((a) => a.team === 'user' && a !== actor);
+    const teammates = this.actors.filter((a) => a.team === 'user' && !a.isSentOff && a !== actor);
     let bestTarget: MatchActor | null = null;
     let maxScore = -Infinity;
 
@@ -1518,7 +1885,7 @@ export class MatchScene extends Phaser.Scene {
     const actor = this.controlledActorP1;
     this.lastTouchActor = actor;
 
-    const teammates = this.actors.filter((a) => a.team === 'user' && a !== actor && a.position !== 'GK');
+    const teammates = this.actors.filter((a) => a.team === 'user' && !a.isSentOff && a !== actor && a.position !== 'GK');
     let bestTarget: MatchActor | null = null;
     let maxScore = -Infinity;
 
@@ -1622,7 +1989,7 @@ export class MatchScene extends Phaser.Scene {
     this.releaseBall();
     this.ballSpin = (actor.wy < PITCH_HALF_H ? 1 : -1) * (actor.specialAbility === '황금 크로스' ? 2.1 : 1.3);
 
-    const teammates = this.actors.filter((a) => a.team === 'user' && a !== actor && a.position !== 'GK');
+    const teammates = this.actors.filter((a) => a.team === 'user' && !a.isSentOff && a !== actor && a.position !== 'GK');
     let bestTarget: MatchActor | null = null;
     let minTargetDist = Infinity;
 
@@ -1773,7 +2140,7 @@ export class MatchScene extends Phaser.Scene {
 
       this.lastTouchActor = actor;
       if (Math.random() < foulChance && this.ballOwner && this.ballOwner.team === 'ai') {
-        this.callFoul('user', actor);
+        this.callFoul('user', actor, true);
       } else {
         this.takePossession(actor);
       }
@@ -1800,7 +2167,11 @@ export class MatchScene extends Phaser.Scene {
         }
       }
       this.lastTouchActor = actor;
-      this.takePossession(actor);
+      if (Math.random() < TACKLE_FOUL_CHANCE * 0.45 && this.ballOwner && this.ballOwner.team === 'ai') {
+        this.callFoul('user', actor, false);
+      } else {
+        this.takePossession(actor);
+      }
     }
   }
 
@@ -1810,7 +2181,7 @@ export class MatchScene extends Phaser.Scene {
     const actor = this.controlledActorP2;
     this.lastTouchActor = actor;
 
-    const teammates = this.actors.filter((a) => a.team === 'ai' && a !== actor);
+    const teammates = this.actors.filter((a) => a.team === 'ai' && !a.isSentOff && a !== actor);
     let bestTarget: MatchActor | null = null;
     let maxScore = -Infinity;
     const facingX = actor.vx !== 0 ? Math.sign(actor.vx) : -1;
@@ -1855,7 +2226,7 @@ export class MatchScene extends Phaser.Scene {
     const actor = this.controlledActorP2;
     this.lastTouchActor = actor;
 
-    const teammates = this.actors.filter((a) => a.team === 'ai' && a !== actor && a.position !== 'GK');
+    const teammates = this.actors.filter((a) => a.team === 'ai' && !a.isSentOff && a !== actor && a.position !== 'GK');
     let bestTarget: MatchActor | null = null;
     let maxScore = -Infinity;
 
@@ -1937,7 +2308,7 @@ export class MatchScene extends Phaser.Scene {
     this.lastTouchActor = actor;
     this.releaseBall();
 
-    const teammates = this.actors.filter((a) => a.team === 'ai' && a !== actor && a.position !== 'GK');
+    const teammates = this.actors.filter((a) => a.team === 'ai' && !a.isSentOff && a !== actor && a.position !== 'GK');
     let bestTarget: MatchActor | null = null;
     let minTargetDist = Infinity;
 
@@ -2002,7 +2373,7 @@ export class MatchScene extends Phaser.Scene {
 
       this.lastTouchActor = actor;
       if (Math.random() < foulChance && this.ballOwner && this.ballOwner.team === 'user') {
-        this.callFoul('ai', actor);
+        this.callFoul('ai', actor, true);
       } else {
         this.takePossession(actor);
       }
@@ -2042,7 +2413,8 @@ export class MatchScene extends Phaser.Scene {
     }
   }
 
-  private callFoul(foulTeam: 'user' | 'ai', actor: MatchActor) {
+  private callFoul(foulTeam: 'user' | 'ai', actor: MatchActor, isSlideTackle = false) {
+    if (actor.isSentOff) return;
     this.isMatchRunning = false;
     this.releaseBall();
     const fkTeam: 'user' | 'ai' = foulTeam === 'user' ? 'ai' : 'user';
@@ -2053,10 +2425,30 @@ export class MatchScene extends Phaser.Scene {
     this.ballVz = 0;
     this.ballWz = 0;
 
+    // Evaluate Yellow Card vs Second-Yellow / Direct Red Card Dismissal
+    const recklessRed = isSlideTackle && Math.random() < 0.15;
+    actor.yellowCards = recklessRed ? 2 : Math.min(2, actor.yellowCards + 1);
+    const isRedCard = actor.yellowCards >= 2;
+    this.drawActorCardBadge(actor);
+
+    if (isRedCard) {
+      actor.isSentOff = true;
+      actor.hasBall = false;
+      actor.vx = 0;
+      actor.vy = 0;
+      actor.container.setVisible(false);
+      if (actor === this.controlledActorP1) {
+        this.switchControlledPlayerP1();
+      } else if (actor === this.controlledActorP2) {
+        this.switchControlledPlayerP2();
+      }
+    }
+
     // Push fouling team away from free kick spot & give ball to awarded team
     let kicker: MatchActor | null = null;
     let minD = Infinity;
     for (const a of this.actors) {
+      if (a.isSentOff) continue;
       a.vx = 0;
       a.vy = 0;
       const d = Phaser.Math.Distance.Between(a.wx, a.wy, this.ballWx, this.ballWy);
@@ -2075,20 +2467,31 @@ export class MatchScene extends Phaser.Scene {
       this.takePossession(kicker);
     }
 
-    // Main Referee rushes near foul spot and raises a Yellow Card!
+    // Main Referee rushes near foul spot and holds up Yellow or Red Card!
     if (this.mainReferee) {
       this.mainReferee.wx = Phaser.Math.Clamp(this.ballWx - 28, 40, PITCH_WIDTH - 40);
       this.mainReferee.wy = Phaser.Math.Clamp(this.ballWy - 42, 40, PITCH_HEIGHT - 40);
       this.mainReferee.vx = 0;
       this.mainReferee.vy = 0;
-      this.setRefereeSignal('yellow_card', 2200, true);
+      this.setRefereeSignal(isRedCard ? 'red_card' : 'yellow_card', 2400, true);
     }
 
-    const msg = fkTeam === 'user'
-      ? `[경고] 주심 휘슬! (${actor.name} 경고) 우리 팀 프리킥!`
-      : `[경고] 주심 휘슬! (${actor.name} 경고) 상대 팀 프리킥!`;
-    this.showRefereeMessage(msg, 1200, () => {
-      if (kicker && !this.ballOwner) {
+    const msg = isRedCard
+      ? `[퇴장] ${actor.name} 레드카드 퇴장! ${foulTeam === 'user' ? '상단 [교체] 버튼으로 선수 교체 가능!' : '상대 팀 교체 준비!'}`
+      : `[경고] ${actor.name} 옐로카드 (1장)! ${fkTeam === 'user' ? '우리 팀 프리킥!' : '상대 팀 프리킥!'}`;
+
+    if (isRedCard) {
+      this.setJumbotronSpecialText(`RED CARD : ${actor.name}`, 'PLAYER SENT OFF', 3200);
+    }
+
+    const needAiSub = isRedCard && foulTeam === 'ai' && this.aiSubsRemaining > 0 && this.aiBench.length > 0;
+    this.emitSquadStatus();
+
+    this.showRefereeMessage(msg, isRedCard ? 1900 : 1350, () => {
+      if (needAiSub) {
+        this.performAISubstitution(actor);
+      }
+      if (kicker && !kicker.isSentOff && !this.ballOwner) {
         this.takePossession(kicker);
       }
       this.possessionShieldMs = 650;
@@ -2096,10 +2499,10 @@ export class MatchScene extends Phaser.Scene {
     });
 
     this.matchEvents.push({
-      type: 'foul',
+      type: 'card',
       minute: Math.floor((this.elapsedRealSeconds / HALF_DURATION_SECONDS) * 45),
       team: foulTeam,
-      description: `${actor.name} 파울`,
+      description: isRedCard ? `${actor.name} 레드카드 퇴장` : `${actor.name} 옐로카드 경고`,
     });
   }
 
@@ -2389,67 +2792,120 @@ export class MatchScene extends Phaser.Scene {
   }
 
   /**
-   * Tactical Zonal AI Strategy Calculator — Runs at 10Hz to save CPU
+   * Checks whether an opposing player stands inside a passing/shooting corridor.
+   */
+  private isPassLaneBlocked(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    oppTeam: 'user' | 'ai',
+    corridorRadius = 34
+  ): boolean {
+    const abx = x2 - x1;
+    const aby = y2 - y1;
+    const abLenSq = abx * abx + aby * aby;
+    if (abLenSq < 1) return false;
+
+    for (const opp of this.actors) {
+      if (opp.isSentOff || opp.team !== oppTeam) continue;
+      const t = Phaser.Math.Clamp(((opp.wx - x1) * abx + (opp.wy - y1) * aby) / abLenSq, 0, 1);
+      if (t < 0.08 || t > 0.92) continue;
+      const px = x1 + t * abx;
+      const py = y1 + t * aby;
+      if (Math.hypot(opp.wx - px, opp.wy - py) < corridorRadius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Tactical Football AI Strategy Engine — Runs at 10Hz
+   * Uses Press+Cover defending, passing-lane vision, triangle support runs,
+   * overlaps, angle-narrowing GK positioning, and adaptive match mentality.
    */
   private updateTacticalAI(delta: number) {
     const diffProfile = AI_PROFILES[this.initData.difficulty] || AI_PROFILES.normal;
+    const aiTactic: TacticalMentality =
+      this.userScore > this.aiScore
+        ? 'attack'
+        : this.aiScore - this.userScore >= 2 && this.elapsedRealSeconds >= HALF_DURATION_SECONDS * 0.5
+          ? 'defense'
+          : 'balanced';
 
-    // 1. Identify closest non-human presser for each team
-    let closestUserPresser: MatchActor | null = null;
-    let minUserDist = Infinity;
-    let closestAIPresser: MatchActor | null = null;
-    let minAIDist = Infinity;
+    // 1. Identify closest presser + 2nd cover defender per team
+    const userFieldCandidates: { actor: MatchActor; d: number }[] = [];
+    const aiFieldCandidates: { actor: MatchActor; d: number }[] = [];
 
     for (const actor of this.actors) {
-      if (actor.position === 'GK') continue;
+      if (actor.isSentOff || actor.position === 'GK') continue;
       if (actor === this.controlledActorP1) continue;
       if (this.isPvPMode && actor === this.controlledActorP2) continue;
       const d = Phaser.Math.Distance.Between(actor.wx, actor.wy, this.ballWx, this.ballWy);
-      if (actor.team === 'user' && d < minUserDist) {
-        minUserDist = d;
-        closestUserPresser = actor;
-      } else if (actor.team === 'ai' && d < minAIDist) {
-        minAIDist = d;
-        closestAIPresser = actor;
-      }
+      if (actor.team === 'user') userFieldCandidates.push({ actor, d });
+      else aiFieldCandidates.push({ actor, d });
     }
 
-    // 2. Set velocities for each non-human actor
+    userFieldCandidates.sort((a, b) => a.d - b.d);
+    aiFieldCandidates.sort((a, b) => a.d - b.d);
+    const closestUserPresser = userFieldCandidates[0]?.actor || null;
+    const coverUserDefender = userFieldCandidates[1]?.actor || null;
+    const closestAIPresser = aiFieldCandidates[0]?.actor || null;
+    const coverAIDefender = aiFieldCandidates[1]?.actor || null;
+
+    // 2. Evaluate tactical decision per non-human active player
     for (const actor of this.actors) {
+      if (actor.isSentOff) continue;
       if (actor === this.controlledActorP1) continue;
       if (this.isPvPMode && actor === this.controlledActorP2) continue;
 
       if (actor.tackleCooldown > 0) actor.tackleCooldown -= delta;
 
       const isUserTeam = actor.team === 'user';
+      const oppTeam: 'user' | 'ai' = isUserTeam ? 'ai' : 'user';
+      const tactic = isUserTeam ? this.userTactic : aiTactic;
       const isGK = actor.position === 'GK';
 
-      // ── Goalkeeper AI ──
+      // ── Goalkeeper AI (Angle Narrowing + Clean Distribution) ──
       if (isGK) {
-        // If AI/NPC GK is holding the ball, distribute it forward to a teammate!
         if (actor.hasBall) {
-          const mates = this.actors.filter((m) => m.team === actor.team && m !== actor);
-          const target = mates[Math.floor(Math.random() * mates.length)];
+          const mates = this.actors.filter((m) => m.team === actor.team && !m.isSentOff && m !== actor);
+          let bestMate: MatchActor | null = null;
+          let bestScore = -Infinity;
+          for (const m of mates) {
+            const forwardDist = isUserTeam ? m.wx - actor.wx : actor.wx - m.wx;
+            const blocked = this.isPassLaneBlocked(actor.wx, actor.wy, m.wx, m.wy, oppTeam, 38);
+            const score = forwardDist * 0.6 - (blocked ? 450 : 0);
+            if (score > bestScore) {
+              bestScore = score;
+              bestMate = m;
+            }
+          }
           this.releaseBall();
-          if (target) {
-            const ang = Phaser.Math.Angle.Between(actor.wx, actor.wy, target.wx, target.wy);
-            this.ballVx = Math.cos(ang) * BALL_PASS_SPEED;
-            this.ballVy = Math.sin(ang) * BALL_PASS_SPEED;
+          if (bestMate) {
+            const ang = Phaser.Math.Angle.Between(actor.wx, actor.wy, bestMate.wx, bestMate.wy);
+            this.ballVx = Math.cos(ang) * (BALL_PASS_SPEED * 1.05);
+            this.ballVy = Math.sin(ang) * (BALL_PASS_SPEED * 1.05);
+            this.ballVz = bestScore < 120 ? 185 : 55;
           } else {
-            this.ballVx = (isUserTeam ? 1 : -1) * BALL_PASS_SPEED;
-            this.ballVy = 0;
+            this.ballVx = (isUserTeam ? 1 : -1) * BALL_PASS_SPEED * 1.1;
+            this.ballVy = (Math.random() - 0.5) * 140;
+            this.ballVz = 180;
           }
           continue;
         }
 
-        const goalCenterX = isUserTeam ? 30 : PITCH_WIDTH - 30;
+        const ballThreatClose = isUserTeam ? this.ballWx < 420 : this.ballWx > PITCH_WIDTH - 420;
+        const stepOut = ballThreatClose
+          ? Phaser.Math.Clamp((isUserTeam ? this.ballWx : PITCH_WIDTH - this.ballWx) * 0.2, 26, 78)
+          : 30;
+        const goalCenterX = isUserTeam ? stepOut : PITCH_WIDTH - stepOut;
         const targetY = Phaser.Math.Clamp(this.ballWy, GOAL_Y_MIN + 14, GOAL_Y_MAX - 14);
-        const dy = targetY - actor.wy;
-        actor.vx = (goalCenterX - actor.wx) * 3.5;
-        actor.vy = dy * 4.0;
+        actor.vx = (goalCenterX - actor.wx) * 3.8;
+        actor.vy = (targetY - actor.wy) * 4.2;
 
-        // Special Ability: 카시야스 / 노이어 / 야신 / 빛현우 슈퍼세이브 (GK Super Save)
-        const ballSpeed = Math.sqrt(this.ballVx * this.ballVx + this.ballVy * this.ballVy);
+        const ballSpeed = Math.hypot(this.ballVx, this.ballVy);
         const distToBall = Phaser.Math.Distance.Between(actor.wx, actor.wy, this.ballWx, this.ballWy);
         const isCasillas = actor.specialAbility === '성 카시야스 기적의 반사신경' || actor.name.includes('카시야스');
         const isEliteGK = isCasillas || actor.specialAbility === '스위퍼 키퍼 세이브' || actor.specialAbility === '거미손 레전드';
@@ -2462,7 +2918,6 @@ export class MatchScene extends Phaser.Scene {
             } else {
               this.showSkillBanner(`[GK] ${actor.name} — 빛현우 슈퍼세이브! 기적의 다이빙 선방!`);
             }
-            // Parry ball away from goal!
             this.ballVx = (isUserTeam ? 1 : -1) * (240 + Math.random() * 140);
             this.ballVy = (Math.random() - 0.5) * 280;
             this.ballVz = 120;
@@ -2471,66 +2926,158 @@ export class MatchScene extends Phaser.Scene {
           }
         }
 
-        // Standard GK Catch/Parry if close
         if (!this.ballOwner && this.ballWz < 50 && distToBall < 30 && (actor !== this.lastKickActor || this.lastKickCooldownMs <= 0)) {
           this.takePossession(actor);
         }
         continue;
       }
 
-      // ── Ball Carrier AI (Opponent AI toned down speed) ──
+      // ── Ball Carrier Tactical Brain (Shoot / Cross / Through-Pass / Evasive Dribble) ──
       if (actor.hasBall) {
         if (!isUserTeam && this.isPvPMode) {
           this.setControlledActorP2(actor);
           continue;
         }
 
+        const forwardDir = isUserTeam ? 1 : -1;
         const targetGoalX = isUserTeam ? PITCH_WIDTH : 0;
-        const targetGoalY = PITCH_HALF_H;
-        const dx = targetGoalX - actor.wx;
-        const dy = targetGoalY - actor.wy;
-        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const distToGoal = Math.hypot(targetGoalX - actor.wx, PITCH_HALF_H - actor.wy);
+        const oppGK = this.actors.find((o) => o.team === oppTeam && !o.isSentOff && o.position === 'GK');
 
-        const carrierSpeed = isUserTeam ? 165 : 142 * diffProfile.speedMultiplier;
-        actor.vx = (dx / dist) * carrierSpeed;
-        actor.vy = (dy / dist) * carrierSpeed;
-
-        // Occasional AI pass to open forward teammate
-        if (!isUserTeam && Math.random() < 0.06 * diffProfile.passAccuracy) {
-          const aiMates = this.actors.filter((m) => m.team === 'ai' && m !== actor && m.position !== 'GK' && m.wx < actor.wx - 40);
-          if (aiMates.length > 0) {
-            const mate = aiMates[Math.floor(Math.random() * aiMates.length)];
+        // A) Smart Shooting: Check clear angle inside attacking third & aim away from GK
+        if (distToGoal < 380) {
+          const aimY = oppGK && oppGK.wy > PITCH_HALF_H ? GOAL_Y_MIN + 16 : GOAL_Y_MAX - 16;
+          const laneBlocked = this.isPassLaneBlocked(actor.wx, actor.wy, targetGoalX, aimY, oppTeam, 24);
+          const shootProb = (distToGoal < 240 ? 0.36 : 0.14) * (laneBlocked ? 0.35 : 1.0) * diffProfile.shotAccuracy;
+          if (Math.random() < shootProb) {
             this.releaseBall();
-            const pAng = Phaser.Math.Angle.Between(actor.wx, actor.wy, mate.wx, mate.wy);
-            this.ballVx = Math.cos(pAng) * (BALL_PASS_SPEED * 0.9);
-            this.ballVy = Math.sin(pAng) * (BALL_PASS_SPEED * 0.9);
+            this.lastTouchActor = actor;
+            const spread = (Math.random() - 0.5) * 24;
+            const shotAng = Phaser.Math.Angle.Between(actor.wx, actor.wy, targetGoalX, aimY + spread);
+            const shotSpd = BALL_SHOT_SPEED * (0.86 + Math.random() * 0.14);
+            this.ballVx = Math.cos(shotAng) * shotSpd;
+            this.ballVy = Math.sin(shotAng) * shotSpd;
+            this.ballVz = 95 + Math.random() * 115;
             continue;
           }
         }
 
-        // Shooting decision near penalty box
-        if ((!isUserTeam && actor.wx < 340) || (isUserTeam && actor.wx > PITCH_WIDTH - 340)) {
-          if (Math.random() < 0.045 * diffProfile.shotAccuracy) {
+        // B) Wing Cross when deep wide near touchline
+        const inWingCorridor = Math.abs(actor.wy - PITCH_HALF_H) > 235 && ((isUserTeam && actor.wx > PITCH_WIDTH - 420) || (!isUserTeam && actor.wx < 420));
+        if (inWingCorridor && Math.random() < 0.24 * diffProfile.passAccuracy) {
+          const boxTarget = this.actors.find(
+            (m) =>
+              m.team === actor.team &&
+              !m.isSentOff &&
+              m !== actor &&
+              (m.position === 'ST' || m.position === 'CAM' || m.position === 'LW' || m.position === 'RW') &&
+              Math.abs(m.wy - PITCH_HALF_H) < 210
+          );
+          if (boxTarget) {
             this.releaseBall();
             this.lastTouchActor = actor;
-            const aimY = PITCH_HALF_H + (Math.random() - 0.5) * 80;
-            const angle = Phaser.Math.Angle.Between(actor.wx, actor.wy, targetGoalX, aimY);
-            this.ballVx = Math.cos(angle) * (BALL_SHOT_SPEED * 0.88);
-            this.ballVy = Math.sin(angle) * (BALL_SHOT_SPEED * 0.88);
-            this.ballVz = 100 + Math.random() * 130;
+            const crossAng = Phaser.Math.Angle.Between(actor.wx, actor.wy, boxTarget.wx + forwardDir * 24, boxTarget.wy);
+            this.ballVx = Math.cos(crossAng) * (BALL_PASS_SPEED * 0.98);
+            this.ballVy = Math.sin(crossAng) * (BALL_PASS_SPEED * 0.98);
+            this.ballVz = 185;
+            continue;
           }
         }
+
+        // C) Evaluate nearest defender pressure & best open passing outlet
+        let nearestOppDist = Infinity;
+        let nearestOpp: MatchActor | null = null;
+        for (const opp of this.actors) {
+          if (opp.isSentOff || opp.team !== oppTeam) continue;
+          const d = Math.hypot(opp.wx - actor.wx, opp.wy - actor.wy);
+          if (d < nearestOppDist) {
+            nearestOppDist = d;
+            nearestOpp = opp;
+          }
+        }
+
+        let bestPassTarget: MatchActor | null = null;
+        let bestPassScore = -Infinity;
+        for (const mate of this.actors) {
+          if (mate.isSentOff || mate.team !== actor.team || mate === actor || mate.position === 'GK') continue;
+          const dMate = Math.hypot(mate.wx - actor.wx, mate.wy - actor.wy);
+          if (dMate < 60 || dMate > 640) continue;
+
+          const forwardGain = (mate.wx - actor.wx) * forwardDir;
+          const blocked = this.isPassLaneBlocked(actor.wx, actor.wy, mate.wx, mate.wy, oppTeam, 32);
+
+          let minOppToMate = Infinity;
+          for (const opp of this.actors) {
+            if (opp.isSentOff || opp.team !== oppTeam) continue;
+            const dm = Math.hypot(opp.wx - mate.wx, opp.wy - mate.wy);
+            if (dm < minOppToMate) minOppToMate = dm;
+          }
+
+          const score =
+            forwardGain * 1.15 +
+            Math.min(minOppToMate, 180) * 0.85 -
+            dMate * 0.14 -
+            (blocked ? 320 : 0);
+          if (score > bestPassScore) {
+            bestPassScore = score;
+            bestPassTarget = mate;
+          }
+        }
+
+        const underPressure = nearestOppDist < 110;
+        const passTrigger =
+          bestPassTarget &&
+          bestPassScore > (underPressure ? 20 : 145) &&
+          Math.random() < (underPressure ? 0.38 : 0.14) * diffProfile.passAccuracy;
+
+        if (passTrigger && bestPassTarget) {
+          this.releaseBall();
+          this.lastTouchActor = actor;
+          const leadX = Phaser.Math.Clamp(bestPassTarget.wx + bestPassTarget.vx * 0.28, 30, PITCH_WIDTH - 30);
+          const leadY = Phaser.Math.Clamp(bestPassTarget.wy + bestPassTarget.vy * 0.28, 30, PITCH_HEIGHT - 30);
+          const pAng = Phaser.Math.Angle.Between(actor.wx, actor.wy, leadX, leadY);
+          const pSpd = BALL_PASS_SPEED * (underPressure ? 0.98 : 1.06);
+          this.ballVx = Math.cos(pAng) * pSpd;
+          this.ballVy = Math.sin(pAng) * pSpd;
+          continue;
+        }
+
+        // D) Evasive Dribble: steer into open channel around any defender ahead
+        let targetX = targetGoalX;
+        let targetY = PITCH_HALF_H;
+        if (nearestOpp && nearestOppDist < 120) {
+          const toOppX = nearestOpp.wx - actor.wx;
+          if (toOppX * forwardDir > -10) {
+            const evadeSign = actor.wy >= nearestOpp.wy ? 1 : -1;
+            targetY = Phaser.Math.Clamp(actor.wy + evadeSign * 145, 70, PITCH_HEIGHT - 70);
+          }
+        }
+
+        const dx = targetX - actor.wx;
+        const dy = targetY - actor.wy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const carrierSpeed = isUserTeam ? 168 : 144 * diffProfile.speedMultiplier;
+        actor.vx = (dx / dist) * carrierSpeed;
+        actor.vy = (dy / dist) * carrierSpeed;
         continue;
       }
 
-      // ── Outfield Support & Defending ──
+      // ── Outfield Tactical Roles: Press, Cover, Attack Runs, & Zonal Compact Block ──
+      const ourTeamHasBall = Boolean(this.ballOwner && this.ballOwner.team === actor.team);
       const opponentHasBall = Boolean(this.ballOwner && this.ballOwner.team !== actor.team);
-      const isDesignatedPresser = (!isUserTeam && actor === closestAIPresser && (!this.ballOwner || opponentHasBall)) ||
-                                  (isUserTeam && actor === closestUserPresser && !this.ballOwner);
+      const isDesignatedPresser =
+        (!isUserTeam && actor === closestAIPresser && (!this.ballOwner || opponentHasBall)) ||
+        (isUserTeam && actor === closestUserPresser && (!this.ballOwner || opponentHasBall));
+      const isCoverDefender =
+        opponentHasBall &&
+        ((!isUserTeam && actor === coverAIDefender) || (isUserTeam && actor === coverUserDefender));
 
       if (isDesignatedPresser) {
-        const angle = Phaser.Math.Angle.Between(actor.wx, actor.wy, this.ballWx, this.ballWy);
-        const pressSpeed = isUserTeam ? 165 : 148 * diffProfile.speedMultiplier;
+        const ownGoalX = isUserTeam ? 0 : PITCH_WIDTH;
+        const pressTargetX = Phaser.Math.Linear(this.ballWx, ownGoalX, 0.04);
+        const pressTargetY = Phaser.Math.Linear(this.ballWy, PITCH_HALF_H, 0.04);
+        const angle = Phaser.Math.Angle.Between(actor.wx, actor.wy, pressTargetX, pressTargetY);
+        const pressSpeed = (isUserTeam ? 170 : 150 * diffProfile.speedMultiplier) * (tactic === 'attack' ? 1.07 : 1.0);
         actor.vx = Math.cos(angle) * pressSpeed;
         actor.vy = Math.sin(angle) * pressSpeed;
 
@@ -2540,47 +3087,108 @@ export class MatchScene extends Phaser.Scene {
         } else if (opponentHasBall && !isUserTeam && distToBall < 18 && this.possessionShieldMs <= 0 && actor.tackleCooldown <= 0) {
           actor.tackleCooldown = 1400;
           if (Math.random() < 0.22 * diffProfile.speedMultiplier) {
-            this.takePossession(actor);
+            if (Math.random() < 0.14 && this.ballOwner && this.ballOwner.team === 'user') {
+              this.callFoul('ai', actor, false);
+            } else {
+              this.takePossession(actor);
+            }
           }
         }
-      } else {
-        const shiftX = (this.ballWx - PITCH_HALF_W) * 0.34;
-        const shiftY = (this.ballWy - PITCH_HALF_H) * 0.24;
+        continue;
+      }
 
-        let targetX = actor.baseWx + shiftX;
-        let targetY = actor.baseWy + shiftY;
-
-        // Attacking Support Run: Sprint into open space
-        const ourTeamHasBall = this.ballOwner && this.ballOwner.team === actor.team;
-        if (ourTeamHasBall && (actor.position === 'ST' || actor.position === 'LW' || actor.position === 'RW' || actor.position === 'CAM')) {
-          targetX += (isUserTeam ? 140 : -140);
+      if (isCoverDefender && this.ballOwner) {
+        // Cut passing lane to the most dangerous open opponent near the ball
+        let dangerOpp: MatchActor | null = null;
+        let bestDanger = Infinity;
+        for (const opp of this.actors) {
+          if (opp.isSentOff || opp.team !== oppTeam || opp === this.ballOwner || opp.position === 'GK') continue;
+          const ownGoalDist = Math.hypot(opp.wx - (isUserTeam ? 0 : PITCH_WIDTH), opp.wy - PITCH_HALF_H);
+          if (ownGoalDist < bestDanger) {
+            bestDanger = ownGoalDist;
+            dangerOpp = opp;
+          }
         }
+        const coverX = dangerOpp
+          ? Phaser.Math.Linear(this.ballOwner.wx, dangerOpp.wx, 0.55)
+          : Phaser.Math.Linear(this.ballOwner.wx, isUserTeam ? 0 : PITCH_WIDTH, 0.24);
+        const coverY = dangerOpp
+          ? Phaser.Math.Linear(this.ballOwner.wy, dangerOpp.wy, 0.55)
+          : Phaser.Math.Linear(this.ballOwner.wy, PITCH_HALF_H, 0.35);
 
-        const dx = targetX - actor.wx;
-        const dy = targetY - actor.wy;
-        const distToTarget = Math.sqrt(dx * dx + dy * dy);
-        const maxFollowSpeed = isUserTeam ? 160 : 130 * diffProfile.speedMultiplier;
-
-        if (distToTarget > 18) {
-          actor.vx = (dx / distToTarget) * maxFollowSpeed;
-          actor.vy = (dy / distToTarget) * maxFollowSpeed;
+        const cdx = coverX - actor.wx;
+        const cdy = coverY - actor.wy;
+        const cdist = Math.hypot(cdx, cdy);
+        const coverSpd = isUserTeam ? 162 : 138 * diffProfile.speedMultiplier;
+        if (cdist > 16) {
+          actor.vx = (cdx / cdist) * coverSpd;
+          actor.vy = (cdy / cdist) * coverSpd;
         } else {
           actor.vx *= 0.6;
           actor.vy *= 0.6;
         }
+        continue;
+      }
 
-        // Anti-Clumping Boids Repulsion Force (Spacious spread on larger pitch)
-        for (const other of this.actors) {
-          if (other === actor || other.team !== actor.team) continue;
-          const odx = actor.wx - other.wx;
-          const ody = actor.wy - other.wy;
-          const distSq = odx * odx + ody * ody;
-          if (distSq < 5625 && distSq > 1) {
-            const dist = Math.sqrt(distSq);
-            const repulseFactor = (75 - dist) / 75;
-            actor.vx += (odx / dist) * 95 * repulseFactor;
-            actor.vy += (ody / dist) * 95 * repulseFactor;
-          }
+      // Tactical line shift & role positioning
+      const forwardSign = isUserTeam ? 1 : -1;
+      const tacticLineOffset = tactic === 'attack' ? 135 * forwardSign : tactic === 'defense' ? -125 * forwardSign : 0;
+      const shiftX = (this.ballWx - PITCH_HALF_W) * 0.38 + tacticLineOffset;
+      const verticalCompress = opponentHasBall ? 0.76 : 1.04;
+      const baseOffsetY = (actor.baseWy - PITCH_HALF_H) * verticalCompress;
+      const shiftY = (this.ballWy - PITCH_HALF_H) * 0.28;
+
+      let targetX = actor.baseWx + shiftX;
+      let targetY = PITCH_HALF_H + baseOffsetY + shiftY;
+
+      if (ourTeamHasBall) {
+        if (actor.position === 'ST') {
+          targetX = Phaser.Math.Clamp(this.ballWx + forwardSign * 260, 120, PITCH_WIDTH - 120);
+          targetY = PITCH_HALF_H + (actor.baseWy < PITCH_HALF_H ? -95 : 95);
+        } else if (actor.position === 'LW' || actor.position === 'RW') {
+          targetX = Phaser.Math.Clamp(this.ballWx + forwardSign * 195, 110, PITCH_WIDTH - 110);
+          targetY = actor.baseWy < PITCH_HALF_H ? 120 : PITCH_HEIGHT - 120;
+        } else if (actor.position === 'CAM' || actor.position === 'CM') {
+          targetX = Phaser.Math.Clamp(this.ballWx + forwardSign * 120, 140, PITCH_WIDTH - 140);
+          targetY = Phaser.Math.Clamp(this.ballWy + (actor.baseWy < PITCH_HALF_H ? -140 : 140), 90, PITCH_HEIGHT - 90);
+        } else if ((actor.position === 'LB' || actor.position === 'RB') && tactic === 'attack') {
+          targetX += forwardSign * 165;
+        }
+      } else if (opponentHasBall && (actor.position === 'CB' || actor.position === 'LB' || actor.position === 'RB' || actor.position === 'CDM')) {
+        // Hold compact defensive block behind ball
+        const minDefenseX = isUserTeam
+          ? Math.min(actor.baseWx, this.ballWx - 110)
+          : Math.max(actor.baseWx, this.ballWx + 110);
+        targetX = Phaser.Math.Linear(targetX, minDefenseX, 0.5);
+      }
+
+      targetX = Phaser.Math.Clamp(targetX, 60, PITCH_WIDTH - 60);
+      targetY = Phaser.Math.Clamp(targetY, 55, PITCH_HEIGHT - 55);
+
+      const dx = targetX - actor.wx;
+      const dy = targetY - actor.wy;
+      const distToTarget = Math.hypot(dx, dy);
+      const maxFollowSpeed = (isUserTeam ? 164 : 134 * diffProfile.speedMultiplier) * (tactic === 'attack' ? 1.06 : 1.0);
+
+      if (distToTarget > 18) {
+        actor.vx = (dx / distToTarget) * maxFollowSpeed;
+        actor.vy = (dy / distToTarget) * maxFollowSpeed;
+      } else {
+        actor.vx *= 0.6;
+        actor.vy *= 0.6;
+      }
+
+      // Anti-Clumping Boids Repulsion Force (keeps spacious passing triangles)
+      for (const other of this.actors) {
+        if (other.isSentOff || other === actor || other.team !== actor.team) continue;
+        const odx = actor.wx - other.wx;
+        const ody = actor.wy - other.wy;
+        const distSq = odx * odx + ody * ody;
+        if (distSq < 7225 && distSq > 1) {
+          const dist = Math.sqrt(distSq);
+          const repulseFactor = (85 - dist) / 85;
+          actor.vx += (odx / dist) * 105 * repulseFactor;
+          actor.vy += (ody / dist) * 105 * repulseFactor;
         }
       }
     }
@@ -2593,6 +3201,7 @@ export class MatchScene extends Phaser.Scene {
   private updateNPCMovement(delta: number) {
     const dt = delta / 1000;
     for (const actor of this.actors) {
+      if (actor.isSentOff) continue;
       if (actor === this.controlledActorP1) continue;
       if (this.isPvPMode && actor === this.controlledActorP2) continue;
 
@@ -2689,6 +3298,7 @@ export class MatchScene extends Phaser.Scene {
 
     for (let i = 0; i < n; i++) {
       const a = this.actors[i];
+      if (a.isSentOff) continue;
       const massA =
         50 +
         ((a.stats.physical || 70) * 0.38 + (a.stats.strength || 70) * 0.48) *
@@ -2696,6 +3306,7 @@ export class MatchScene extends Phaser.Scene {
 
       for (let j = i + 1; j < n; j++) {
         const b = this.actors[j];
+        if (b.isSentOff) continue;
         const dx = b.wx - a.wx;
         const dy = b.wy - a.wy;
         const distSq = dx * dx + dy * dy;
@@ -2850,6 +3461,7 @@ export class MatchScene extends Phaser.Scene {
         // A) High-speed shot body deflection off opposing field defenders (realistic shot blocking!)
         if (ballSpeed > 430 && this.lastTouchActor) {
           for (const actor of this.actors) {
+            if (actor.isSentOff) continue;
             if (actor === this.lastKickActor && this.lastKickCooldownMs > 0) continue;
             if (actor.team === this.lastTouchActor.team || actor.position === 'GK') continue;
             const d = Phaser.Math.Distance.Between(actor.wx, actor.wy, this.ballWx, this.ballWy);
@@ -2885,6 +3497,7 @@ export class MatchScene extends Phaser.Scene {
         let closestPickup: MatchActor | null = null;
         let closestDist = Infinity;
         for (const actor of this.actors) {
+          if (actor.isSentOff) continue;
           if (actor === this.lastKickActor && this.lastKickCooldownMs > 0) continue;
           const d = Phaser.Math.Distance.Between(actor.wx, actor.wy, this.ballWx, this.ballWy);
           const pickupRadius = actor.position === 'GK' ? 28 : (actor.team === 'user' ? 24 : 20);
@@ -3031,7 +3644,11 @@ export class MatchScene extends Phaser.Scene {
       return;
     }
 
-    const triggerInvasion = !this.isPvPMode && !this.pitchInvaderTriggered && this.aiScore === 3;
+    const triggerInvasion =
+      !this.isPvPMode &&
+      !this.pitchInvaderTriggered &&
+      this.aiScore === 3 &&
+      Math.random() < PITCH_INVADER_CHANCE;
     if (triggerInvasion) {
       this.pitchInvaderTriggered = true;
     }
@@ -3087,7 +3704,11 @@ export class MatchScene extends Phaser.Scene {
       return;
     }
 
-    const triggerInvasion = !this.isPvPMode && !this.pitchInvaderTriggered && this.userScore === 3;
+    const triggerInvasion =
+      !this.isPvPMode &&
+      !this.pitchInvaderTriggered &&
+      this.userScore === 3 &&
+      Math.random() < PITCH_INVADER_CHANCE;
     if (triggerInvasion) {
       this.pitchInvaderTriggered = true;
     }
@@ -3331,6 +3952,10 @@ export class MatchScene extends Phaser.Scene {
 
     // ── Modes 0 & 1: Crisp Detailed Isometric Rendering ──
     for (const actor of this.actors) {
+      if (actor.isSentOff) {
+        actor.container.setVisible(false);
+        continue;
+      }
       const speed = Math.hypot(actor.vx, actor.vy);
       const isMoving = speed > 12;
 
@@ -3377,6 +4002,8 @@ export class MatchScene extends Phaser.Scene {
       actor.container.setScale(dir * 1.16, 1.16);
       actor.nameText.setScale(dir, 1);
       actor.tagText.setScale(dir, 1);
+      actor.cardBadgeGfx.setPosition(dir * (actor.nameText.width * 0.5 + 7), -42);
+      actor.cardBadgeGfx.setScale(dir, 1);
       actor.jerseyNumText.setScale(dir * Math.abs(actor.jerseyNumText.scaleX), Math.abs(actor.jerseyNumText.scaleY));
 
       const iso = worldToIso(actor.wx, actor.wy);
@@ -3489,6 +4116,7 @@ export class MatchScene extends Phaser.Scene {
 
     // Players dots
     for (const actor of this.actors) {
+      if (actor.isSentOff) continue;
       const px = rx + (actor.wx / PITCH_WIDTH) * rw;
       const py = ry + (actor.wy / PITCH_HEIGHT) * rh;
 
@@ -3646,7 +4274,7 @@ export class MatchScene extends Phaser.Scene {
       if (this.jumbotronOverrideMs <= 0) {
         this.jumbotronOverrideMs = 0;
         if (this.jumbotronTitleText) {
-          this.jumbotronTitleText.setText(APP_META.arenaName.toUpperCase());
+          this.jumbotronTitleText.setText(this.customJumbotronText || APP_META.arenaName.toUpperCase());
           this.jumbotronTitleText.setColor('#B89B68');
           this.jumbotronTitleText.setScale(1);
         }
