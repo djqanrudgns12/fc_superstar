@@ -38,6 +38,16 @@ export function renderTrainingScreen(container: HTMLElement): void {
   const header = createSectionHeader('훈련장 (스탯 강화)', titleBadgeEl);
   container.appendChild(header);
 
+  const workspace = document.createElement('div');
+  workspace.className = 'training-workspace';
+  const infoPane = document.createElement('div');
+  infoPane.className = 'training-info-pane';
+  const controlPane = document.createElement('div');
+  controlPane.className = 'training-control-pane';
+  workspace.appendChild(infoPane);
+  workspace.appendChild(controlPane);
+  container.appendChild(workspace);
+
   // Description Card
   const descCard = document.createElement('div');
   descCard.className = 'card';
@@ -52,7 +62,7 @@ export function renderTrainingScreen(container: HTMLElement): void {
       30초 내 8코스 완주 시 스탯 <strong style="color:var(--color-accent);">+2</strong>, 4코스 이상 돌파 시 <strong style="color:var(--color-accent);">+1</strong> 증가 (최대 85 제한).
     </div>
   `;
-  container.appendChild(descCard);
+  infoPane.appendChild(descCard);
 
   // Player Selector (Custom Soft-Rounded Luxury Dropdown — replaces sharp native <select>)
   const playerSelectCard = document.createElement('div');
@@ -141,7 +151,7 @@ export function renderTrainingScreen(container: HTMLElement): void {
   document.addEventListener('click', onOutsideClick);
 
   renderDropdown();
-  container.appendChild(playerSelectCard);
+  controlPane.appendChild(playerSelectCard);
 
   // Training Type Chips
   const typeCard = document.createElement('div');
@@ -170,7 +180,7 @@ export function renderTrainingScreen(container: HTMLElement): void {
       updateStatsDisplay();
     });
   });
-  container.appendChild(typeCard);
+  controlPane.appendChild(typeCard);
 
   function updateStatsDisplay() {
     const preview = typeCard.querySelector('#stat-preview');
@@ -212,17 +222,17 @@ export function renderTrainingScreen(container: HTMLElement): void {
       })
     );
   });
-  container.appendChild(startBtn);
+  controlPane.appendChild(startBtn);
 
   // Training History
   const history = gameStore.getState().trainingHistory;
   if (history.length > 0) {
     const histSection = document.createElement('div');
-    histSection.style.marginTop = 'var(--space-5)';
+    histSection.className = 'card';
     histSection.innerHTML = `
       <div style="font-weight:700;font-size:var(--font-size-sm);margin-bottom:var(--space-2);">최근 훈련 기록</div>
-      <div class="scroll-list" style="max-height:160px;">
-        ${history.slice(0, 5).map((h) => {
+      <div class="scroll-list" style="max-height:220px;">
+        ${history.slice(0, 8).map((h) => {
           const p = gameStore.getState().getPlayer(h.playerId);
           const typeStr = h.type === 'strength' ? '힘' : '심폐력';
           return `
@@ -234,6 +244,6 @@ export function renderTrainingScreen(container: HTMLElement): void {
         }).join('')}
       </div>
     `;
-    container.appendChild(histSection);
+    infoPane.appendChild(histSection);
   }
 }

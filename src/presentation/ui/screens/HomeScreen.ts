@@ -256,48 +256,58 @@ export function renderHomeScreen(container: HTMLElement): void {
   heroCard.className = 'home-hero-card';
   heroCard.innerHTML = `
     <div class="home-hero-PitchBg"></div>
-    <div class="home-hero-top">
-      <div>
-        <span class="home-hero-badge">MATCH DAY LIVE</span>
-        <h2 class="home-hero-club">${team.name}</h2>
-        <div class="home-hero-meta">
-          <span>포메이션 <strong>${team.formation}</strong></span>
-          <span>•</span>
-          <span>보유 선수 <strong>${team.roster.length}명</strong></span>
-          <span>•</span>
-          <span class="num">${team.wins}승 ${team.draws}무 ${team.losses}패 (승률 ${winRate}%)</span>
+    <div class="home-hero-layout">
+      <div class="home-hero-main">
+        <div class="home-hero-top">
+          <div>
+            <span class="home-hero-badge">MATCH DAY LIVE</span>
+            <h2 class="home-hero-club">${team.name}</h2>
+            <div class="home-hero-meta">
+              <span>포메이션 <strong>${team.formation}</strong></span>
+              <span>•</span>
+              <span>보유 선수 <strong>${team.roster.length}명</strong></span>
+              <span>•</span>
+              <span class="num">${team.wins}승 ${team.draws}무 ${team.losses}패 (승률 ${winRate}%)</span>
+            </div>
+          </div>
+          <div class="home-ovr-emblem home-ovr-mobile">
+            <span class="home-ovr-label">TEAM OVR</span>
+            <strong class="home-ovr-value num">${teamOvr}</strong>
+          </div>
+        </div>
+
+        <div class="home-hero-stars">
+          ${topStars
+            .map((p) => {
+              const prof = resolvePlayerVisualProfile(p.id, p.position);
+              return `
+                <div class="home-star-pill">
+                  <span class="home-star-num num">#${prof.jerseyNumber}</span>
+                  <span class="home-star-name">${p.name}</span>
+                  <span class="home-star-pos">${p.position}</span>
+                  <span class="home-star-ovr num">OVR ${p.overall}</span>
+                </div>
+              `;
+            })
+            .join('')}
         </div>
       </div>
-      <div class="home-ovr-emblem">
-        <span class="home-ovr-label">TEAM OVR</span>
-        <strong class="home-ovr-value num">${teamOvr}</strong>
+
+      <div class="home-hero-side">
+        <div class="home-ovr-emblem home-ovr-desktop">
+          <span class="home-ovr-label">TEAM OVR</span>
+          <strong class="home-ovr-value num">${teamOvr}</strong>
+        </div>
+        <div class="home-hero-actions">
+          <button class="btn btn-accent home-kickoff-btn" id="home-btn-kickoff">
+            <span class="home-kickoff-left">
+              ${HOME_SVGS.kickoffPlay}
+              <span>경기 시작 (포메이션 & 킥오프)</span>
+            </span>
+            <span class="home-kickoff-arrow">→</span>
+          </button>
+        </div>
       </div>
-    </div>
-
-    <div class="home-hero-stars">
-      ${topStars
-        .map((p) => {
-          const prof = resolvePlayerVisualProfile(p.id, p.position);
-          return `
-            <div class="home-star-pill">
-              <span class="home-star-num num">#${prof.jerseyNumber}</span>
-              <span class="home-star-name">${p.name}</span>
-              <span class="home-star-pos">${p.position}</span>
-              <span class="home-star-ovr num">OVR ${p.overall}</span>
-            </div>
-          `;
-        })
-        .join('')}
-    </div>
-
-    <div class="home-hero-actions">
-      <button class="btn btn-accent home-kickoff-btn" id="home-btn-kickoff">
-        <span class="home-kickoff-left">
-          ${HOME_SVGS.kickoffPlay}
-          <span>경기 시작 (포메이션 & 킥오프)</span>
-        </span>
-        <span class="home-kickoff-arrow">→</span>
-      </button>
     </div>
   `;
   wrapper.appendChild(heroCard);
@@ -427,6 +437,8 @@ export function renderHomeScreen(container: HTMLElement): void {
         <span><kbd>Q</kbd> 태클</span>
         <span><kbd>C</kbd> GK다이빙</span>
         <span><kbd>X</kbd> 시점(하늘/3인칭)</span>
+        <span><kbd>B</kbd> 선수 교체</span>
+        <span><kbd>T</kbd> 전술 전환</span>
       </div>
     </div>
   `;

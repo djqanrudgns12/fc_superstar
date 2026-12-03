@@ -39,8 +39,8 @@ router.register('acquisition', renderAcquisitionScreen);
 // 3. Setup Crisp HiDPI Phaser Game (prevents blurry upscaling & aspect-ratio distortion)
 function getHiDPICanvasSize(): { width: number; height: number } {
   const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
-  const w = Math.max(960, Math.round((window.innerWidth || 1280) * dpr));
-  const h = Math.max(540, Math.round((window.innerHeight || 720) * dpr));
+  const w = Math.max(320, Math.round((window.innerWidth || 1280) * dpr));
+  const h = Math.max(320, Math.round((window.innerHeight || 720) * dpr));
   return { width: w, height: h };
 }
 

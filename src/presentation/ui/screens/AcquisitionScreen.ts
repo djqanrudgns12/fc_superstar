@@ -90,7 +90,7 @@ export function renderAcquisitionScreen(container: HTMLElement): void {
 
   // Player List
   const listContainer = document.createElement('div');
-  listContainer.className = 'scroll-list';
+  listContainer.className = 'scroll-list catalog-grid';
   container.appendChild(listContainer);
 
   function renderList() {

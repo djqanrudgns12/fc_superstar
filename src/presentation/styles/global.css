@@ -32,10 +32,13 @@ body {
 }
 
 #menu-ui {
-  max-width: 480px;
+  width: 100%;
+  max-width: 100%;
   margin: 0 auto;
-  padding: var(--space-5) var(--space-4);
-  min-height: 100vh;
+  padding: clamp(14px, 2.2vw, 30px) clamp(14px, 3vw, 40px);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
 }
 
 #game-container {
@@ -367,6 +370,8 @@ h3 { font-size: var(--font-size-lg); }
   padding: var(--space-6);
   max-width: 420px;
   width: 100%;
+  max-height: 90dvh;
+  overflow-y: auto;
   animation: slideUp var(--transition-slow) forwards;
 }
 
@@ -728,10 +733,10 @@ h3 { font-size: var(--font-size-lg); }
   color: #FFF4D6;
 }
 
-/* ── Responsive ── */
+/* ── Responsive Base ── */
 @media (max-width: 480px) {
   #menu-ui {
-    padding: var(--space-4) var(--space-3);
+    padding: var(--space-3) var(--space-3);
   }
 
   .nav-grid {
@@ -740,12 +745,6 @@ h3 { font-size: var(--font-size-lg); }
 
   h1 { font-size: var(--font-size-xl); }
   h2 { font-size: var(--font-size-lg); }
-}
-
-@media (min-width: 768px) {
-  #menu-ui {
-    max-width: 620px;
-  }
 }
 
 /* ================================================================
@@ -878,8 +877,9 @@ h3 { font-size: var(--font-size-lg); }
 
 /* ── Global Brand & Version Footer ── */
 .app-global-footer {
-  margin-top: var(--space-5);
-  padding-top: var(--space-3);
+  margin-top: auto;
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-1);
   border-top: 1px solid var(--color-border-hairline);
   display: flex;
   align-items: center;
@@ -1858,4 +1858,367 @@ h3 { font-size: var(--font-size-lg); }
 .modal-text-input:focus {
   outline: none;
   border-color: var(--color-accent-gold);
+}
+
+/* ================================================================
+   SCREEN-TYPE & VIEWPORT-SIZE RESPONSIVE ARCHITECTURE
+   Tailored per active screen ([data-screen="..."]) and device class
+   (Mobile <= 640px, Tablet 641..1023px, Desktop >= 1024px, Wide >= 1400px)
+   ================================================================ */
+
+/* ── Per-Screen Fluid Width Calibration ── */
+#menu-ui[data-screen="home"] {
+  max-width: min(94vw, 1220px);
+}
+#menu-ui[data-screen="formation"] {
+  max-width: min(95vw, 1300px);
+}
+#menu-ui[data-screen="squad"],
+#menu-ui[data-screen="shop"],
+#menu-ui[data-screen="acquisition"] {
+  max-width: min(95vw, 1340px);
+}
+#menu-ui[data-screen="training"] {
+  max-width: min(94vw, 1140px);
+}
+#menu-ui[data-screen="matchResult"] {
+  max-width: min(92vw, 960px);
+}
+
+@media (min-width: 1440px) {
+  #menu-ui[data-screen="home"] {
+    max-width: min(92vw, 1280px);
+  }
+  #menu-ui[data-screen="formation"] {
+    max-width: min(93vw, 1360px);
+  }
+  #menu-ui[data-screen="squad"],
+  #menu-ui[data-screen="shop"],
+  #menu-ui[data-screen="acquisition"] {
+    max-width: min(94vw, 1420px);
+  }
+}
+
+/* ── 1. HOME SCREEN (Clubhouse Dashboard) ── */
+.home-hero-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  position: relative;
+  z-index: 1;
+}
+
+.home-hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.home-hero-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.home-ovr-desktop {
+  display: none;
+}
+
+.home-ovr-mobile {
+  display: flex;
+}
+
+@media (max-width: 600px) {
+  .home-topbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .home-wallet {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+@media (min-width: 768px) {
+  .home-bento-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .home-bento-card {
+    min-height: 128px;
+    padding: 18px 20px;
+  }
+
+  .home-bento-icon {
+    width: 42px;
+    height: 42px;
+  }
+}
+
+@media (min-width: 900px) {
+  .home-dashboard {
+    gap: 20px;
+    margin-bottom: var(--space-4);
+  }
+
+  .home-hero-card {
+    padding: 26px 28px;
+  }
+
+  .home-hero-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.9fr);
+    gap: 24px;
+    align-items: center;
+  }
+
+  .home-hero-club {
+    font-size: clamp(1.35rem, 1.8vw, 1.85rem);
+  }
+
+  .home-ovr-mobile {
+    display: none;
+  }
+
+  .home-ovr-desktop {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 18px;
+  }
+
+  .home-ovr-desktop .home-ovr-value {
+    font-size: 1.75rem;
+  }
+
+  .home-footer-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    gap: 22px;
+    align-items: center;
+    padding: 16px 20px;
+  }
+
+  .home-controls-strip {
+    padding-top: 0;
+    padding-left: 20px;
+    border-top: none;
+    border-left: 1px solid var(--color-border-hairline);
+  }
+}
+
+/* ── 2. FORMATION SCREEN (Tactical Pitch + Match Mode Setup) ── */
+.formation-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.formation-pitch-pane,
+.formation-setup-pane {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .formation-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.38fr) minmax(320px, 0.85fr);
+    gap: 22px;
+    align-items: start;
+  }
+
+  .formation-pitch {
+    aspect-ratio: 1.42;
+    max-height: 62vh;
+    margin-bottom: 0;
+  }
+
+  .formation-slot-circle {
+    width: 40px;
+    height: 40px;
+    font-size: 11px;
+  }
+
+  .formation-slot-label {
+    font-size: 11.5px;
+    padding: 3px 9px;
+  }
+}
+
+/* ── 3. CATALOG SCREENS (Squad / Transfer Shop / Acquisition Exchange) ── */
+.scroll-list.catalog-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+  margin-bottom: var(--space-4);
+}
+
+.scroll-list.catalog-grid .player-card {
+  height: 100%;
+  min-width: 0;
+  align-items: center;
+}
+
+.scroll-list.catalog-grid .player-stats-mini {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 2px;
+}
+
+@media (min-width: 720px) {
+  .scroll-list.catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+@media (min-width: 1360px) {
+  .scroll-list.catalog-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+/* ── 4. TRAINING SCREEN (3D Slalom Briefing & Controls) ── */
+.training-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.training-info-pane,
+.training-control-pane {
+  min-width: 0;
+}
+
+@media (min-width: 960px) {
+  .training-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+}
+
+/* ── 5. MATCH RESULT SCREEN ── */
+.result-card {
+  text-align: center;
+  padding: clamp(18px, 3vw, 32px);
+  margin-bottom: var(--space-4);
+}
+
+.result-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.result-timeline-pane {
+  text-align: left;
+}
+
+.result-timeline-list {
+  max-height: 220px;
+}
+
+@media (min-width: 840px) {
+  .result-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    gap: 28px;
+    align-items: center;
+  }
+
+  .result-timeline-pane {
+    padding-left: 24px;
+    border-left: 1px solid var(--color-border-hairline);
+  }
+
+  .result-timeline-list {
+    max-height: 290px;
+  }
+}
+
+/* ── 6. IN-GAME HUD & MODALS RESPONSIVENESS (Desktop -> Tablet -> Mobile) ── */
+@media (max-width: 1220px) {
+  .hud-brand-ver {
+    display: none;
+  }
+
+  .hud-top-bar {
+    gap: var(--space-3);
+  }
+
+  .hud-actions-group {
+    gap: 4px;
+  }
+
+  .hud-action-btn,
+  .hud-actions-group .hud-pause-btn {
+    min-height: 36px;
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 980px) {
+  .hud-top-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 12px;
+    padding: 8px 10px;
+  }
+
+  .hud-brand-badge {
+    display: none;
+  }
+
+  .hud-actions-group {
+    position: static;
+    width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .hud-score {
+    font-size: var(--font-size-lg);
+  }
+
+  .hud-bottom-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .hud-controls {
+    display: none;
+  }
+
+  .sub-modal-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .jumbotron-preview-box {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .jumbotron-preview-info {
+    text-align: center !important;
+  }
 }

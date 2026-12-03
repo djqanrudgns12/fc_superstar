@@ -67,7 +67,7 @@ export function renderShopScreen(container: HTMLElement): void {
 
   // Player List Container
   const listContainer = document.createElement('div');
-  listContainer.className = 'scroll-list';
+  listContainer.className = 'scroll-list catalog-grid';
   container.appendChild(listContainer);
 
   // Acquisition Points Promo Banner

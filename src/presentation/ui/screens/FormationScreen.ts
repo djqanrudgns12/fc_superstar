@@ -115,7 +115,16 @@ export function renderFormationScreen(container: HTMLElement): void {
 
     pitch.appendChild(slotEl);
   });
-  container.appendChild(pitch);
+  const workspace = document.createElement('div');
+  workspace.className = 'formation-workspace';
+
+  const pitchPane = document.createElement('div');
+  pitchPane.className = 'formation-pitch-pane';
+  pitchPane.appendChild(pitch);
+  workspace.appendChild(pitchPane);
+
+  const setupPane = document.createElement('div');
+  setupPane.className = 'formation-setup-pane';
 
   // Mode & Difficulty Selector
   let isPvPMode = false;
@@ -172,7 +181,7 @@ export function renderFormationScreen(container: HTMLElement): void {
       selectedDifficulty = (e.currentTarget as HTMLElement).dataset.diff as AIDifficulty;
     });
   });
-  container.appendChild(modeCard);
+  setupPane.appendChild(modeCard);
 
   // Start Match Button
   const startBtn = document.createElement('button');
@@ -184,7 +193,9 @@ export function renderFormationScreen(container: HTMLElement): void {
   startBtn.addEventListener('click', () => {
     startMatch(selectedDifficulty, isPvPMode);
   });
-  container.appendChild(startBtn);
+  setupPane.appendChild(startBtn);
+  workspace.appendChild(setupPane);
+  container.appendChild(workspace);
 
   function showSlotAssignModal(slotIndex: number, requiredPos: string) {
     const modal = document.createElement('div');

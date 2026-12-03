@@ -40,6 +40,7 @@ export class Router {
     if (menuEl) menuEl.style.display = 'block';
     if (gameEl) gameEl.style.display = 'none';
 
+    this.container.dataset.screen = target;
     this.container.innerHTML = '';
     if (renderer) {
       renderer(this.container);

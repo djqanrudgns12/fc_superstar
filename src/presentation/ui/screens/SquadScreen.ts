@@ -46,8 +46,7 @@ export function renderSquadScreen(container: HTMLElement): void {
 
   // Player List
   const listContainer = document.createElement('div');
-  listContainer.className = 'scroll-list';
-  listContainer.style.maxHeight = '65vh';
+  listContainer.className = 'scroll-list catalog-grid';
   container.appendChild(listContainer);
 
   function renderList() {
