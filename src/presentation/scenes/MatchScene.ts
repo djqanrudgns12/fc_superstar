@@ -219,7 +219,8 @@ export class MatchScene extends Phaser.Scene {
   private isChargingShotP2 = false;
   private shotChargeP2 = 0; // 0 to 1
 
-  // Radar / Minimap
+  // Screen-Space UI Root (Zoom-immune HUD graphics layer) & Radar / Minimap
+  private screenUiRoot!: Phaser.GameObjects.Container;
   private radarGfx!: Phaser.GameObjects.Graphics;
 
   // ── Camera View Mode ──
@@ -521,15 +522,21 @@ export class MatchScene extends Phaser.Scene {
     // 4. Setup Inputs (with Shot Power Charging)
     this.setupInputs();
 
-    // 5. Radar / Minimap Graphic (Fixed to Camera Viewport)
-    this.radarGfx = this.add.graphics().setScrollFactor(0).setDepth(3000);
-
-    // 6. Referee Announcement Pill (Smooth Rounded Glassmorphic Capsule, Fixed to Viewport)
-    this.refereeMsgContainer = this.add.container(this.scale.width / 2, 118 * uiScale)
-      .setScale(uiScale)
+    // 5. Screen-Space UI Root (mathematically cancels camera zoom so HUD stays 1:1!)
+    this.screenUiRoot = this.add
+      .container(this.scale.width * 0.5, this.scale.height * 0.5)
       .setScrollFactor(0)
-      .setDepth(4000)
+      .setDepth(4500);
+
+    // Radar / Minimap Graphic
+    this.radarGfx = this.add.graphics();
+    this.screenUiRoot.add(this.radarGfx);
+
+    // 6. Referee Announcement Pill (Smooth Rounded Glassmorphic Capsule, Fixed Below Top HUD)
+    this.refereeMsgContainer = this.add.container(0, -this.scale.height * 0.5 + 118 * uiScale)
+      .setScale(uiScale)
       .setVisible(false);
+    this.screenUiRoot.add(this.refereeMsgContainer);
     this.refereeMsgBg = this.add.graphics();
     this.refereeMsgContainer.add(this.refereeMsgBg);
 
@@ -544,11 +551,10 @@ export class MatchScene extends Phaser.Scene {
     this.refereeMsgContainer.add(this.refereeMessageText);
 
     // 6-2. Player Special Ability Activation Banner (Smooth Rounded Gold Capsule)
-    this.skillBannerContainer = this.add.container(this.scale.width / 2, 76 * uiScale)
+    this.skillBannerContainer = this.add.container(0, -this.scale.height * 0.5 + 170 * uiScale)
       .setScale(uiScale)
-      .setScrollFactor(0)
-      .setDepth(4500)
       .setVisible(false);
+    this.screenUiRoot.add(this.skillBannerContainer);
     const bannerBg = this.add.graphics();
     bannerBg.fillStyle(0x131722, 0.92);
     bannerBg.fillRoundedRect(-195, -21, 390, 42, 21);
@@ -625,10 +631,8 @@ export class MatchScene extends Phaser.Scene {
     // Keep viewport layout crisp on window resize
     const onResize = () => {
       if (!this.scene.isActive()) return;
-      const s = this.getViewScale();
-      this.refereeMsgContainer.setPosition(this.scale.width / 2, 118 * s).setScale(s);
-      this.skillBannerContainer.setPosition(this.scale.width / 2, 76 * s).setScale(s);
       this.updateCameraInstant();
+      this.syncScreenUiLayout();
       this.renderRadar();
     };
     this.scale.on('resize', onResize);
@@ -640,6 +644,7 @@ export class MatchScene extends Phaser.Scene {
 
     // 7. Camera Setup (Default: Fixed Sky View scaled cleanly for HiDPI)
     this.updateCameraInstant();
+    this.syncScreenUiLayout();
 
     // 8. Start Kickoff Sequence
     this.startKickoff('user');
@@ -1858,6 +1863,7 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private showRefereeMessage(msg: string, duration = 1800, onDone?: () => void) {
+    this.syncScreenUiLayout();
     this.refereeMessageText.setText(msg);
     const padX = 28;
     const padY = 14;
@@ -1892,19 +1898,25 @@ export class MatchScene extends Phaser.Scene {
 
   public showSkillBanner(text: string) {
     if (!this.skillBannerContainer || !this.skillBannerText) return;
+    this.syncScreenUiLayout();
+    const baseScale = this.getViewScale();
     this.skillBannerText.setText(text);
     this.skillBannerContainer.setVisible(true);
     this.skillBannerContainer.setAlpha(1);
+    this.skillBannerContainer.setScale(baseScale);
     this.tweens.killTweensOf(this.skillBannerContainer);
     this.tweens.add({
       targets: this.skillBannerContainer,
-      scaleX: { from: 0.85, to: 1.05 },
-      scaleY: { from: 0.85, to: 1.05 },
+      scaleX: { from: baseScale * 0.88, to: baseScale * 1.05 },
+      scaleY: { from: baseScale * 0.88, to: baseScale * 1.05 },
       duration: 160,
       yoyo: true,
       ease: 'Back.easeOut',
       onComplete: () => {
+        if (!this.skillBannerContainer) return;
+        this.skillBannerContainer.setScale(baseScale);
         this.time.delayedCall(1600, () => {
+          if (!this.skillBannerContainer) return;
           this.tweens.add({
             targets: this.skillBannerContainer,
             alpha: 0,
@@ -3962,6 +3974,40 @@ export class MatchScene extends Phaser.Scene {
     });
   }
 
+  private getHudTopSafeCanvasY(): number {
+    const barEl = document.querySelector('#game-hud .hud-top-bar') as HTMLElement | null;
+    const cssBottom = barEl ? barEl.getBoundingClientRect().bottom : 64;
+    const dprY = this.scale.height / Math.max(1, window.innerHeight || 720);
+    return Math.max(64 * dprY, (cssBottom + 10) * dprY);
+  }
+
+  private syncScreenUiLayout() {
+    if (!this.screenUiRoot) return;
+    const W = this.scale.width;
+    const H = this.scale.height;
+    const camZoom = Math.max(0.1, this.cameras?.main?.zoom || 1);
+    const uiScale = this.getViewScale();
+    const safeTopY = this.getHudTopSafeCanvasY();
+
+    // Cancel camera zoom on screenUiRoot so HUD banners & radar never scale or drift on X-key toggle!
+    this.screenUiRoot.setPosition(W * 0.5, H * 0.5).setScale(1 / camZoom);
+
+    if (this.radarGfx) {
+      this.radarGfx.setPosition(-W * 0.5, -H * 0.5);
+    }
+    if (this.refereeMsgContainer) {
+      this.refereeMsgContainer
+        .setPosition(0, safeTopY + 30 * uiScale - H * 0.5)
+        .setScale(uiScale);
+    }
+    if (this.skillBannerContainer) {
+      this.skillBannerContainer.setPosition(0, safeTopY + 84 * uiScale - H * 0.5);
+      if (!this.tweens.isTweening(this.skillBannerContainer)) {
+        this.skillBannerContainer.setScale(uiScale);
+      }
+    }
+  }
+
   public toggleCameraViewMode() {
     // Toggles strictly between 0 (하늘 고정 뷰) and 1 (3인칭 추적 뷰) — 1st-person removed!
     this.cameraViewMode = (this.cameraViewMode === 0 ? 1 : 0) as 0 | 1;
@@ -3969,9 +4015,11 @@ export class MatchScene extends Phaser.Scene {
 
     if (this.cameraViewMode === 0) {
       this.cameras.main.setZoom(0.52 * vs);
+      this.syncScreenUiLayout();
       this.showRefereeMessage('[시점] 하늘 고정 뷰 (Sky View)', 1300);
     } else {
       this.cameras.main.setZoom(0.98 * vs);
+      this.syncScreenUiLayout();
       this.showRefereeMessage('[시점] 3인칭 추적 뷰 (3rd-Person)', 1300);
     }
     this.renderRadar();
@@ -3997,6 +4045,7 @@ export class MatchScene extends Phaser.Scene {
       this.cameras.main.scrollX = Phaser.Math.Linear(this.cameras.main.scrollX, targetX, CAMERA_LERP);
       this.cameras.main.scrollY = Phaser.Math.Linear(this.cameras.main.scrollY, targetY, CAMERA_LERP);
     }
+    this.syncScreenUiLayout();
   }
 
   private updateCameraInstant() {
@@ -4015,6 +4064,7 @@ export class MatchScene extends Phaser.Scene {
       this.cameras.main.scrollX = iso.x - this.scale.width / 2;
       this.cameras.main.scrollY = iso.y - this.scale.height / 2;
     }
+    this.syncScreenUiLayout();
   }
 
   /**
@@ -4169,13 +4219,15 @@ export class MatchScene extends Phaser.Scene {
    * Crisp HiDPI Radar Minimap Overlay (shows Players, Referee, Ball & 1st-Person FOV Cone!)
    */
   private renderRadar() {
+    this.syncScreenUiLayout();
     this.radarGfx.clear();
 
     const s = this.getViewScale();
-    const rw = 162 * s;
-    const rh = 102 * s;
-    const rx = this.scale.width - rw - 20 * s;
-    const ry = 56 * s;
+    const safeTopY = this.getHudTopSafeCanvasY();
+    const rw = Math.min(162 * s, this.scale.width * 0.28);
+    const rh = rw * (102 / 162);
+    const rx = this.scale.width - rw - 16 * s;
+    const ry = Math.max(safeTopY + 6 * s, 60 * s);
 
     // Pitch backdrop (fast beveled rect, zero Earcut)
     this.radarGfx.fillStyle(0xB89B68, 0.88);
