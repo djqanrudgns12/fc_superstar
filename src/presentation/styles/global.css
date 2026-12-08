@@ -1789,28 +1789,40 @@ h3 { font-size: var(--font-size-lg); }
   color: #FFFFFF;
 }
 
-/* ── Custom Jumbotron Editor Modal ── */
+/* ── Custom Jumbotron Editor Modal (Electric Stadium LED Theme) ── */
 .jumbotron-preview-box {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  background: linear-gradient(160deg, #0D121D 0%, #161F30 100%);
-  border: 2px solid #D4AF37;
-  border-radius: 12px;
-  padding: 12px 14px;
+  gap: 16px;
+  background: linear-gradient(125deg, #061026 0%, #0D2454 54%, #1C1442 100%);
+  border: 2px solid #00D4FF;
+  border-radius: 14px;
+  padding: 13px 16px;
   margin-bottom: 14px;
-  min-height: 96px;
+  min-height: 102px;
+  box-shadow: 0 0 18px rgba(0, 212, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.jumbotron-preview-box::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, rgba(0, 212, 255, 0.16) 0%, rgba(22, 104, 255, 0.08) 45%, rgba(200, 75, 255, 0.16) 100%);
+  pointer-events: none;
 }
 
 .jumbotron-preview-media {
   position: relative;
-  width: 126px;
-  height: 84px;
+  z-index: 1;
+  width: 142px;
+  height: 86px;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(212, 175, 55, 0.34);
-  background: #0B0E16;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: #07132B;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1830,9 +1842,9 @@ h3 { font-size: var(--font-size-lg); }
   right: 4px;
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(11, 14, 22, 0.84);
-  border: 1px solid rgba(212, 175, 55, 0.55);
-  color: #F2D68A;
+  background: rgba(6, 16, 38, 0.88);
+  border: 1px solid rgba(0, 212, 255, 0.65);
+  color: #7CE8FF;
   font-size: 10px;
   font-weight: 800;
   line-height: 1.2;
@@ -1855,8 +1867,8 @@ h3 { font-size: var(--font-size-lg); }
 .jumbotron-queue-item {
   position: relative;
   width: 96px;
-  background: #0B0E16;
-  border: 1.5px solid rgba(184, 155, 104, 0.32);
+  background: #07132B;
+  border: 1.5px solid rgba(56, 189, 248, 0.35);
   border-radius: 10px;
   overflow: hidden;
   cursor: pointer;
@@ -1865,12 +1877,12 @@ h3 { font-size: var(--font-size-lg); }
 
 .jumbotron-queue-item:hover {
   transform: translateY(-1px);
-  border-color: rgba(212, 175, 55, 0.72);
+  border-color: rgba(0, 212, 255, 0.85);
 }
 
 .jumbotron-queue-item.active {
-  border-color: #D4AF37;
-  box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.28);
+  border-color: #00D4FF;
+  box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.32);
 }
 
 .jumbotron-queue-num {
@@ -1881,9 +1893,9 @@ h3 { font-size: var(--font-size-lg); }
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgba(11, 14, 22, 0.88);
-  border: 1px solid rgba(212, 175, 55, 0.65);
-  color: #F2D68A;
+  background: rgba(6, 16, 38, 0.9);
+  border: 1px solid rgba(0, 212, 255, 0.7);
+  color: #7CE8FF;
   font-size: 10px;
   font-weight: 800;
   display: inline-flex;
@@ -1897,15 +1909,15 @@ h3 { font-size: var(--font-size-lg); }
   height: 58px;
   object-fit: cover;
   display: block;
-  background: #0B0E16;
+  background: #07132B;
 }
 
 .jumbotron-queue-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(15, 20, 32, 0.96);
-  border-top: 1px solid rgba(212, 175, 55, 0.18);
+  background: rgba(8, 20, 48, 0.96);
+  border-top: 1px solid rgba(56, 189, 248, 0.24);
   padding: 2px 3px;
   gap: 2px;
 }
@@ -1914,7 +1926,7 @@ h3 { font-size: var(--font-size-lg); }
   flex: 1;
   border: none;
   background: transparent;
-  color: #E2D9C5;
+  color: #CBE7FF;
   font-family: var(--font-family);
   font-size: 11px;
   font-weight: 800;
@@ -1924,7 +1936,7 @@ h3 { font-size: var(--font-size-lg); }
 }
 
 .jumbotron-queue-actions button:hover:not(:disabled) {
-  background: rgba(212, 175, 55, 0.22);
+  background: rgba(0, 212, 255, 0.24);
   color: #FFFFFF;
 }
 
@@ -1934,6 +1946,8 @@ h3 { font-size: var(--font-size-lg); }
 }
 
 .jumbotron-preview-info {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
 }
@@ -1941,23 +1955,76 @@ h3 { font-size: var(--font-size-lg); }
 .jumbotron-preview-headline {
   font-size: 12px;
   font-weight: 800;
-  color: #D4AF37;
-  letter-spacing: 0.03em;
+  color: #7CE8FF;
+  letter-spacing: 0.04em;
   word-break: break-word;
 }
 
 .jumbotron-preview-score {
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 900;
   color: #FFFFFF;
+  text-shadow: 0 0 10px rgba(0, 212, 255, 0.45);
   line-height: 1.2;
   margin-top: 2px;
 }
 
 .jumbotron-preview-timer {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #5EEAD4;
+}
+
+.jumbotron-sync-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border-hairline);
+}
+
+.jumbotron-sync-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.jumbotron-sync-status {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1668FF;
+  margin-top: 2px;
+}
+
+.jumbotron-sync-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jumbotron-sync-btn-group .btn {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  min-height: 32px;
+}
+
+.jumbotron-sync-fields {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--color-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jumbotron-sync-row label {
+  display: block;
   font-size: 11px;
   font-weight: 700;
-  color: #4CD964;
+  color: var(--color-text-muted);
+  margin-bottom: 4px;
 }
 
 .jumbotron-field {

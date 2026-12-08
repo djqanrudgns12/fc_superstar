@@ -516,7 +516,7 @@ export interface GameActions {
   recordTraining: (session: TrainingSession) => void;
   applyTrainingResult: (playerId: string, type: TrainingType, gain: number) => void;
   setStadiumTime: (time: StadiumTimeOfDay) => void;
-  setJumbotronConfig: (text: string, images: string[] | string | null) => void;
+  setJumbotronConfig: (text: string, images: string[] | string | null, updatedAt?: number) => void;
   triggerCrestEasterEgg: () => { firstUnlock: boolean; goldenBallActive: boolean; bonusCoins: number };
   claimPerfectTrainingReward: () => { firstTime: boolean; bonusCoins: number; unlockedSecretLegend: boolean };
   unlockSecretLegend: () => boolean;
@@ -546,6 +546,7 @@ function extractPersistedData(state: GameState): PersistedGameData {
     jumbotronText: state.jumbotronText,
     jumbotronImages: state.jumbotronImages,
     jumbotronImageDataUrl: state.jumbotronImageDataUrl,
+    jumbotronUpdatedAt: state.jumbotronUpdatedAt,
     goldenBallUnlocked: state.goldenBallUnlocked,
     goldenBallActive: state.goldenBallActive,
     legendDribblerUnlocked: state.legendDribblerUnlocked,
@@ -631,6 +632,7 @@ function reconcileSavedState(saved: PersistedGameData): PersistedGameData {
     jumbotronText: typeof saved.jumbotronText === 'string' ? saved.jumbotronText.slice(0, 36) : '',
     jumbotronImages: cleanImages,
     jumbotronImageDataUrl: cleanImages[0] ?? null,
+    jumbotronUpdatedAt: typeof saved.jumbotronUpdatedAt === 'number' && Number.isFinite(saved.jumbotronUpdatedAt) ? saved.jumbotronUpdatedAt : 0,
     goldenBallUnlocked: Boolean(saved.goldenBallUnlocked),
     goldenBallActive: Boolean(saved.goldenBallActive),
     legendDribblerUnlocked: Boolean(saved.legendDribblerUnlocked),
@@ -674,6 +676,7 @@ function buildFreshGameData(): PersistedGameData {
     jumbotronText: '',
     jumbotronImages: [],
     jumbotronImageDataUrl: null,
+    jumbotronUpdatedAt: 0,
     goldenBallUnlocked: false,
     goldenBallActive: false,
     legendDribblerUnlocked: false,
@@ -704,6 +707,7 @@ export const gameStore = createStore<GameStore>((set, get) => ({
   jumbotronText: '',
   jumbotronImages: [],
   jumbotronImageDataUrl: null,
+  jumbotronUpdatedAt: 0,
   goldenBallUnlocked: false,
   goldenBallActive: false,
   legendDribblerUnlocked: false,
@@ -782,7 +786,7 @@ export const gameStore = createStore<GameStore>((set, get) => ({
   },
 
   /* ── Custom Stadium Jumbotron (Text + Ordered Color-Optimized Images) ── */
-  setJumbotronConfig: (text: string, images: string[] | string | null) => {
+  setJumbotronConfig: (text: string, images: string[] | string | null, updatedAt?: number) => {
     const cleanText = text.trim().slice(0, 36);
     const rawList = Array.isArray(images) ? images : images ? [images] : [];
     const cleanImages = rawList
@@ -790,15 +794,17 @@ export const gameStore = createStore<GameStore>((set, get) => ({
       .map((img) => img.trim())
       .slice(0, 8);
     const cleanImg = cleanImages[0] ?? null;
+    const ts = typeof updatedAt === 'number' && updatedAt > 0 ? updatedAt : Date.now();
     set({
       jumbotronText: cleanText,
       jumbotronImages: cleanImages,
       jumbotronImageDataUrl: cleanImg,
+      jumbotronUpdatedAt: ts,
     });
     saveToStorage(get());
     window.dispatchEvent(
       new CustomEvent('app:jumbotron-updated', {
-        detail: { text: cleanText, images: cleanImages, imageDataUrl: cleanImg },
+        detail: { text: cleanText, images: cleanImages, imageDataUrl: cleanImg, updatedAt: ts },
       })
     );
   },

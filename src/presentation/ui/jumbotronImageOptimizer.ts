@@ -1,8 +1,8 @@
 export const MAX_JUMBOTRON_IMAGES = 8;
 
-const LED_BG_TOP = '#0B0E16';
-const LED_BG_BOTTOM = '#121826';
-const LED_BG_RGB = { r: 11, g: 14, b: 22 };
+const LED_BG_TOP = '#07132B';
+const LED_BG_BOTTOM = '#0E2452';
+const LED_BG_RGB = { r: 7, g: 19, b: 43 };
 
 function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
@@ -71,11 +71,36 @@ function paintDarkLedBackdrop(
   h: number,
   accent?: { r: number; g: number; b: number }
 ): void {
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+  const bgGrad = ctx.createLinearGradient(0, 0, w, h);
   bgGrad.addColorStop(0, LED_BG_TOP);
-  bgGrad.addColorStop(1, LED_BG_BOTTOM);
+  bgGrad.addColorStop(0.55, LED_BG_BOTTOM);
+  bgGrad.addColorStop(1, '#09183B');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
+
+  // Subtle diagonal stadium LED light ribbons (electric cyan & neon magenta)
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.08, h * 0.9);
+  ctx.lineTo(w * 0.24, -h * 0.05);
+  ctx.lineTo(w * 0.42, -h * 0.05);
+  ctx.lineTo(w * 0.1, h * 0.95);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0, 212, 255, 0.14)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(w * 0.64, h * 1.05);
+  ctx.lineTo(w * 0.92, -h * 0.05);
+  ctx.lineTo(w * 1.08, -h * 0.05);
+  ctx.lineTo(w * 0.8, h * 1.05);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(200, 75, 255, 0.12)';
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(0, 212, 255, 0.22)';
+  ctx.fillRect(0, h - 2, w, 2);
+  ctx.restore();
 
   if (accent) {
     const glow = ctx.createRadialGradient(
@@ -217,9 +242,9 @@ export function optimizeImageElementToCanvas(
   if (
     transparentRatio < 0.4 &&
     edgeUniformity >= 0.72 &&
-    bgR <= 30 &&
-    bgG <= 36 &&
-    bgB <= 52
+    bgR <= 36 &&
+    bgG <= 52 &&
+    bgB <= 96
   ) {
     outCtx.fillStyle = LED_BG_TOP;
     outCtx.fillRect(0, 0, targetW, targetH);

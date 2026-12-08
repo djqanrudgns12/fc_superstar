@@ -56,6 +56,7 @@ import {
   MAX_JUMBOTRON_IMAGES,
   optimizeImageElementToCanvas,
 } from '../ui/jumbotronImageOptimizer';
+import { syncJumbotronFromRemote } from '../../infrastructure/storage/jumbotronSync';
 
 const PITCH_INVADER_CHANCE = 0.30;
 
@@ -248,6 +249,9 @@ export class MatchScene extends Phaser.Scene {
   private shootingStarCooldownMs = 3200;
   private fireworks: { x: number; y: number; vx: number; vy: number; color: number; life: number; maxLife: number }[] = [];
   private roadTrafficGfx!: Phaser.GameObjects.Graphics;
+  private perimeterLedGfx!: Phaser.GameObjects.Graphics;
+  private perimeterLedPhase = 0;
+  private perimeterLedAccumMs = 0;
   private roadVehicles: RoadVehicle[] = [];
   private exteriorPedestrians: ExteriorPedestrian[] = [];
 
@@ -470,8 +474,12 @@ export class MatchScene extends Phaser.Scene {
     // 1. Baked Single-Quad GPU Stadium & Pitch (0 per-frame CPU tessellation -> locked 60 FPS!)
     this.stadiumImage = createBakedStadiumImage(this, stadiumTime);
 
-    // 1-2. Live 3D Road Traffic & Walking Exterior Spectators (day / noon / night)
+    // 1-2. Live 3D Road Traffic, Animated LED Perimeter Ribbons & Exterior Spectators
     this.roadTrafficGfx = this.add.graphics().setDepth(-995);
+    this.perimeterLedGfx = this.add.graphics().setDepth(-980);
+    this.perimeterLedPhase = 0;
+    this.perimeterLedAccumMs = 0;
+    this.updatePerimeterLedBoards(0);
     this.initRoadTraffic();
     this.initExteriorPedestrians();
     this.updateRoadTraffic(0);
@@ -558,16 +566,16 @@ export class MatchScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.skillBannerContainer.add(this.skillBannerText);
 
-    // 6-3. In-World Grand Stadium Jumbotron (Supports custom text & uploaded image!)
+    // 6-3. In-World Grand Panoramic Stadium LED Jumbotron (Supports ordered multi-image & text!)
     const jumbotronIso = worldToIso(PITCH_HALF_W, -234);
     this.jumbotronContainer = this.add.container(jumbotronIso.x, jumbotronIso.y).setDepth(15);
     this.jumbotronFrameGfx = this.add.graphics();
     this.jumbotronContainer.add(this.jumbotronFrameGfx);
 
-    this.jumbotronTitleText = this.add.text(0, -25, APP_META.arenaName.toUpperCase(), {
+    this.jumbotronTitleText = this.add.text(0, -26, APP_META.arenaName.toUpperCase(), {
       fontFamily: 'Pretendard, sans-serif',
       fontSize: '12px',
-      color: '#B89B68',
+      color: '#7CE8FF',
       fontStyle: 'bold',
       resolution: 2,
     }).setOrigin(0.5);
@@ -578,22 +586,30 @@ export class MatchScene extends Phaser.Scene {
       fontSize: '26px',
       color: '#FFFFFF',
       fontStyle: 'bold',
-      stroke: '#000000',
+      stroke: '#071A40',
       strokeThickness: 3,
       resolution: 2,
     }).setOrigin(0.5);
     this.jumbotronContainer.add(this.jumbotronScoreText);
 
-    this.jumbotronTimerText = this.add.text(0, 25, '00:00 [1H]', {
+    this.jumbotronTimerText = this.add.text(0, 27, '00:00 [1H]', {
       fontFamily: 'Pretendard, sans-serif',
       fontSize: '11px',
-      color: '#4CD964',
+      color: '#5EEAD4',
       fontStyle: 'bold',
       resolution: 2,
     }).setOrigin(0.5);
     this.jumbotronContainer.add(this.jumbotronTimerText);
 
     this.applyJumbotronConfig(this.customJumbotronText, this.customJumbotronImages);
+
+    // Pull latest remote jumbotron update silently if synced from another computer
+    void syncJumbotronFromRemote().then((res) => {
+      if (res.applied && this.scene?.isActive()) {
+        const latest = gameStore.getState();
+        this.applyJumbotronConfig(latest.jumbotronText, latest.jumbotronImages);
+      }
+    });
 
     const onJumbotronUpdated = ((e: CustomEvent) => {
       const detail = e.detail || {};
@@ -1172,39 +1188,63 @@ export class MatchScene extends Phaser.Scene {
     const configVersion = ++this.jumbotronConfigVersion;
     const urls = [...this.customJumbotronImages];
     const hasImage = urls.length > 0;
-    const frameW = hasImage ? 258 : 196;
-    const frameH = 92;
+    const frameW = hasImage ? 308 : 238;
+    const frameH = 96;
 
     this.jumbotronFrameGfx.clear();
-    this.jumbotronFrameGfx.fillStyle(0x0B0E16, 0.96);
+
+    // Outer electric-cyan LED aura
+    this.jumbotronFrameGfx.fillStyle(0x00D4FF, 0.18);
+    fillFastBevelRect(this.jumbotronFrameGfx, -frameW * 0.5 - 3, -frameH * 0.5 - 3, frameW + 6, frameH + 6, 10);
+
+    // Main panoramic LED screen chassis (matches stadium perimeter & upper LED display aesthetic)
+    this.jumbotronFrameGfx.fillStyle(0x07132B, 0.97);
     fillFastBevelRect(this.jumbotronFrameGfx, -frameW * 0.5, -frameH * 0.5, frameW, frameH, 8);
-    this.jumbotronFrameGfx.lineStyle(2.2, 0xD4AF37, 0.92);
+
+    // Translucent diagonal royal-blue / neon-magenta energy ribbons
+    this.jumbotronFrameGfx.fillStyle(0x1D6BFF, 0.24);
+    this.jumbotronFrameGfx.fillTriangle(
+      -frameW * 0.5 + 8, frameH * 0.5 - 2,
+      -frameW * 0.15, -frameH * 0.5 + 2,
+      frameW * 0.08, -frameH * 0.5 + 2
+    );
+    this.jumbotronFrameGfx.fillStyle(0xC84BFF, 0.18);
+    this.jumbotronFrameGfx.fillTriangle(
+      frameW * 0.14, frameH * 0.5 - 2,
+      frameW * 0.42, -frameH * 0.5 + 2,
+      frameW * 0.5 - 8, frameH * 0.5 - 2
+    );
+
+    // Glowing top electric-cyan header bar & crisp border
+    this.jumbotronFrameGfx.fillStyle(0x00D4FF, 0.72);
+    this.jumbotronFrameGfx.fillRect(-frameW * 0.5 + 12, -frameH * 0.5 + 2, frameW - 24, 2.5);
+    this.jumbotronFrameGfx.lineStyle(2.2, 0x38BDF8, 0.94);
     this.jumbotronFrameGfx.strokeRoundedRect(-frameW * 0.5, -frameH * 0.5, frameW, frameH, 8);
 
     if (hasImage) {
-      // Seamless #0B0E16 media recess with thin gold divider — avoids harsh box contrast
-      this.jumbotronFrameGfx.fillStyle(0x0B0E16, 1);
-      fillFastBevelRect(this.jumbotronFrameGfx, -119, -36, 104, 72, 5);
-      this.jumbotronFrameGfx.lineStyle(1, 0xD4AF37, 0.28);
-      this.jumbotronFrameGfx.strokeRoundedRect(-119, -36, 104, 72, 5);
-      this.jumbotronFrameGfx.lineBetween(-9, -32, -9, 32);
+      // Wide LED media display panel on left with subtle cyan frame & divider
+      this.jumbotronFrameGfx.fillStyle(0x07132B, 1);
+      fillFastBevelRect(this.jumbotronFrameGfx, -144, -38, 128, 76, 5);
+      this.jumbotronFrameGfx.lineStyle(1.2, 0x38BDF8, 0.42);
+      this.jumbotronFrameGfx.strokeRoundedRect(-144, -38, 128, 76, 5);
+      this.jumbotronFrameGfx.lineBetween(-11, -34, -11, 34);
     }
 
-    const textCenterX = hasImage ? 56 : 0;
+    const textCenterX = hasImage ? 68 : 0;
     if (this.jumbotronTitleText) {
-      this.jumbotronTitleText.setPosition(textCenterX, -25);
+      this.jumbotronTitleText.setPosition(textCenterX, -26);
       if (this.jumbotronOverrideMs <= 0) {
         this.jumbotronTitleText.setText(this.customJumbotronText || APP_META.arenaName.toUpperCase());
-        this.jumbotronTitleText.setColor('#B89B68');
+        this.jumbotronTitleText.setColor('#7CE8FF');
       }
       this.jumbotronTitleText.setFontSize(hasImage ? '10.5px' : '12px');
     }
     if (this.jumbotronScoreText) {
       this.jumbotronScoreText.setPosition(textCenterX, 3);
-      this.jumbotronScoreText.setFontSize(hasImage ? '22px' : '26px');
+      this.jumbotronScoreText.setFontSize(hasImage ? '23px' : '27px');
     }
     if (this.jumbotronTimerText) {
-      this.jumbotronTimerText.setPosition(textCenterX, 26);
+      this.jumbotronTimerText.setPosition(textCenterX, 27);
     }
 
     this.clearJumbotronMedia();
@@ -1240,8 +1280,8 @@ export class MatchScene extends Phaser.Scene {
           this.jumbotronSlideIndex = 0;
           this.jumbotronSlideElapsedMs = 0;
           this.jumbotronImageSprite = this.add
-            .image(-67, 0, this.jumbotronSlideTextures[0])
-            .setDisplaySize(102, 70);
+            .image(-80, 0, this.jumbotronSlideTextures[0])
+            .setDisplaySize(126, 74);
           this.jumbotronContainer.add(this.jumbotronImageSprite);
         } else if (idx === 0 && this.jumbotronSlideIndex === 0) {
           // Ensure index 0 takes precedence immediately once loaded
@@ -4311,8 +4351,77 @@ export class MatchScene extends Phaser.Scene {
     }
   }
 
+  private updatePerimeterLedBoards(delta: number) {
+    if (!this.perimeterLedGfx) return;
+    this.perimeterLedAccumMs += delta;
+    if (delta > 0 && this.perimeterLedAccumMs < 48) return;
+    this.perimeterLedAccumMs = 0;
+    this.perimeterLedPhase = (this.perimeterLedPhase + Math.max(0.02, (delta / 1000) * 1.15)) % 1;
+
+    const gfx = this.perimeterLedGfx;
+    gfx.clear();
+
+    const pad = 50;
+    const ledW = 14;
+    const tunnelMinX = PITCH_HALF_W - 60;
+    const tunnelMaxX = PITCH_HALF_W + 60;
+    const segSpan = 110;
+    const segW = 68;
+    const offset = this.perimeterLedPhase * segSpan;
+    const colors = [0x00D4FF, 0x2563EB, 0xD946EF, 0xE0F2FE];
+
+    const drawRibbonStrip = (x1: number, y1: number, x2: number, y2: number, color: number, alpha: number) => {
+      const a = worldToIso(x1, y1);
+      const b = worldToIso(x2, y1);
+      const c = worldToIso(x2, y2);
+      const d = worldToIso(x1, y2);
+      gfx.fillStyle(color, alpha);
+      gfx.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y);
+      gfx.fillTriangle(a.x, a.y, c.x, c.y, d.x, d.y);
+    };
+
+    // Animated flowing electric LED bars along North and South touchlines
+    for (let i = -1; i <= Math.ceil(PITCH_WIDTH / segSpan) + 1; i++) {
+      const startX = i * segSpan + offset;
+      const endX = startX + segW;
+      const col = colors[((i % colors.length) + colors.length) % colors.length];
+
+      // North touchline (split around Players' Entrance Hall)
+      if (endX > 6 && startX < tunnelMinX - 4) {
+        const sx = Math.max(6, startX);
+        const ex = Math.min(tunnelMinX - 4, endX);
+        if (ex - sx > 8) {
+          drawRibbonStrip(sx, -pad - ledW + 3, ex, -pad - 3, col, 0.85);
+          drawRibbonStrip(sx + 2, -pad - ledW + 4.5, sx + Math.min(22, ex - sx - 2), -pad - ledW + 6.8, 0xFFFFFF, 0.72);
+        }
+      }
+      if (endX > tunnelMaxX + 4 && startX < PITCH_WIDTH - 6) {
+        const sx = Math.max(tunnelMaxX + 4, startX);
+        const ex = Math.min(PITCH_WIDTH - 6, endX);
+        if (ex - sx > 8) {
+          drawRibbonStrip(sx, -pad - ledW + 3, ex, -pad - 3, col, 0.85);
+          drawRibbonStrip(sx + 2, -pad - ledW + 4.5, sx + Math.min(22, ex - sx - 2), -pad - ledW + 6.8, 0xFFFFFF, 0.72);
+        }
+      }
+
+      // South touchline counter-scroll glow
+      const sStart = PITCH_WIDTH - endX;
+      const sEnd = PITCH_WIDTH - startX;
+      if (sEnd > 6 && sStart < PITCH_WIDTH - 6) {
+        const sx = Math.max(6, sStart);
+        const ex = Math.min(PITCH_WIDTH - 6, sEnd);
+        if (ex - sx > 8) {
+          const sCol = colors[(((i + 2) % colors.length) + colors.length) % colors.length];
+          drawRibbonStrip(sx, PITCH_HEIGHT + pad + 3, ex, PITCH_HEIGHT + pad + ledW - 3, sCol, 0.85);
+          drawRibbonStrip(sx + 2, PITCH_HEIGHT + pad + 4.5, sx + Math.min(22, ex - sx - 2), PITCH_HEIGHT + pad + 6.8, 0xFFFFFF, 0.72);
+        }
+      }
+    }
+  }
+
   private updateEasterEggEffects(delta: number) {
     const dt = delta / 1000;
+    this.updatePerimeterLedBoards(delta);
 
     // 1. Jumbotron Special Marquee Timer Restore & Ordered Image Slideshow
     if (this.jumbotronSlideTextures.length > 1 && this.jumbotronImageSprite) {
@@ -4340,11 +4449,11 @@ export class MatchScene extends Phaser.Scene {
         this.jumbotronOverrideMs = 0;
         if (this.jumbotronTitleText) {
           this.jumbotronTitleText.setText(this.customJumbotronText || APP_META.arenaName.toUpperCase());
-          this.jumbotronTitleText.setColor('#B89B68');
+          this.jumbotronTitleText.setColor('#7CE8FF');
           this.jumbotronTitleText.setScale(1);
         }
         if (this.jumbotronTimerText) {
-          this.jumbotronTimerText.setColor('#4CD964');
+          this.jumbotronTimerText.setColor('#5EEAD4');
         }
       }
     }

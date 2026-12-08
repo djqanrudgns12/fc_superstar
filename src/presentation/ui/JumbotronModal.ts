@@ -1,5 +1,14 @@
 import { APP_META } from '../../shared/config/appMeta';
 import { gameStore } from '../../infrastructure/stores/gameStore';
+import {
+  buildJumbotronShareUrl,
+  exportJumbotronJson,
+  getSyncCredentials,
+  parseJumbotronJson,
+  publishJumbotronToCloud,
+  saveSyncCredentials,
+  syncJumbotronFromRemote,
+} from '../../infrastructure/storage/jumbotronSync';
 import { showToast } from './components';
 import {
   MAX_JUMBOTRON_IMAGES,
@@ -39,7 +48,8 @@ export function lockJumbotronAdmin(): void {
 
 /**
  * Opens an editor modal where the admin can customize stadium Jumbotron text and upload
- * multiple images, automatically color-optimized for dark LED and played in exact order.
+ * multiple images (auto color-optimized for electric stadium LED, played in exact order),
+ * and sync the setup across different computers. Requires Settings admin verification.
  */
 export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | null {
   if (!jumbotronAdminUnlocked) {
@@ -53,6 +63,7 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
   document.body.appendChild(modal);
 
   const initialState = gameStore.getState();
+  const initialCreds = getSyncCredentials();
   let draftText = initialState.jumbotronText || '';
   let draftImages: string[] =
     initialState.jumbotronImages && initialState.jumbotronImages.length > 0
@@ -62,6 +73,9 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
         : [];
   let activePreviewIndex = 0;
   let draftUrlInput = '';
+  let draftCloudUrl = initialCreds.cloudUrl;
+  let draftGithubToken = initialCreds.githubToken;
+  let syncPanelOpen = Boolean(draftCloudUrl || draftGithubToken);
   let clearedByUser = false;
 
   const updatePreviewSlideDom = () => {
@@ -91,6 +105,12 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
     window.clearInterval(slideIntervalId);
     modal.remove();
     if (onClose) onClose();
+  };
+
+  const getSyncStatusText = (): string => {
+    if (draftCloudUrl.trim()) return '클라우드 JSON URL 실시간 연동 활성화';
+    if (draftGithubToken.trim()) return 'GitHub 자동 게시 연동 활성화 (저장 시 전 PC 자동 반영)';
+    return '로컬 저장 모드 (아래 토큰 입력 또는 연동 링크로 다른 PC 동기화)';
   };
 
   const renderContent = () => {
@@ -127,8 +147,8 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
       : '';
 
     modal.innerHTML = `
-      <div class="modal-content" style="max-width:560px;">
-        <div class="modal-title">경기장 전광판 편집 (글 · 멀티 이미지)</div>
+      <div class="modal-content" style="max-width:580px;">
+        <div class="modal-title">경기장 전광판 편집 (관리자 전용)</div>
 
         <div class="jumbotron-preview-box">
           ${
@@ -175,7 +195,7 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
             </span>
           </div>
           <div class="jumbotron-hint">
-            어두운 전광판 배경에 맞게 색상 자동 최적화 · 여러 장 등록 시 1번부터 순서대로 4초마다 전환
+            블루·시안 스타디움 LED 톤에 맞게 색상 자동 최적화 · 여러 장 등록 시 1번부터 순서대로 4초마다 전환
           </div>
           ${queueHtml}
         </div>
@@ -196,7 +216,59 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
           </div>
         </div>
 
-        <div class="modal-actions" style="margin-top:18px;flex-wrap:wrap;">
+        <div class="jumbotron-sync-box">
+          <div class="jumbotron-sync-header">
+            <div>
+              <div style="font-size:12px;font-weight:800;color:var(--color-text-primary);">다른 컴퓨터 연동 (실시간 동기화)</div>
+              <div class="jumbotron-sync-status">${escapeHtml(getSyncStatusText())}</div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="jumbo-toggle-sync-config" style="padding:5px 10px;font-size:11px;min-height:30px;">
+              ${syncPanelOpen ? '설정 접기' : '원격 설정'}
+            </button>
+          </div>
+
+          <div class="jumbotron-sync-btn-group">
+            <button type="button" class="btn btn-secondary" id="jumbo-pull-remote">원격 동기화 불러오기</button>
+            <button type="button" class="btn btn-secondary" id="jumbo-copy-link">연동 링크 복사</button>
+            <button type="button" class="btn btn-secondary" id="jumbo-export-json">동기화 파일 저장</button>
+            <label class="btn btn-secondary" style="cursor:pointer;">
+              파일 불러오기
+              <input type="file" id="jumbo-import-json" accept="application/json,.json" style="display:none;" />
+            </label>
+          </div>
+
+          ${
+            syncPanelOpen
+              ? `
+              <div class="jumbotron-sync-fields">
+                <div class="jumbotron-sync-row">
+                  <label for="jumbo-gh-token">GitHub 토큰 (이 관리자 PC에만 보관 · 저장 시 다른 PC 자동 동기화)</label>
+                  <input
+                    type="password"
+                    id="jumbo-gh-token"
+                    class="modal-text-input"
+                    placeholder="github_pat_... 또는 ghp_... (Contents 권한)"
+                    value="${escapeHtml(draftGithubToken)}"
+                    autocomplete="off"
+                  />
+                </div>
+                <div class="jumbotron-sync-row">
+                  <label for="jumbo-cloud-url">또는 클라우드 JSON URL (Firebase RTDB / 외부 JSON 엔드포인트)</label>
+                  <input
+                    type="url"
+                    id="jumbo-cloud-url"
+                    class="modal-text-input"
+                    placeholder="https://.../jumbotron-config.json"
+                    value="${escapeHtml(draftCloudUrl)}"
+                  />
+                </div>
+              </div>
+              `
+              : ''
+          }
+        </div>
+
+        <div class="modal-actions" style="margin-top:16px;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" id="jumbo-save-btn">저장 및 적용</button>
           <button type="button" class="btn btn-secondary" id="jumbo-reset-btn">기본값 초기화</button>
           <button type="button" class="btn btn-secondary" id="jumbo-close-btn">닫기</button>
@@ -208,12 +280,27 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
     const headlineEl = modal.querySelector('.jumbotron-preview-headline') as HTMLElement | null;
     const fileInput = modal.querySelector('#jumbo-file-input') as HTMLInputElement | null;
     const urlInput = modal.querySelector('#jumbo-url-input') as HTMLInputElement | null;
+    const ghTokenInput = modal.querySelector('#jumbo-gh-token') as HTMLInputElement | null;
+    const cloudUrlInput = modal.querySelector('#jumbo-cloud-url') as HTMLInputElement | null;
 
     textInput?.addEventListener('input', () => {
       draftText = textInput.value.slice(0, 36);
       if (headlineEl) {
         headlineEl.textContent = draftText.trim() || APP_META.arenaName.toUpperCase();
       }
+    });
+
+    ghTokenInput?.addEventListener('input', () => {
+      draftGithubToken = ghTokenInput.value.trim();
+    });
+
+    cloudUrlInput?.addEventListener('input', () => {
+      draftCloudUrl = cloudUrlInput.value.trim();
+    });
+
+    modal.querySelector('#jumbo-toggle-sync-config')?.addEventListener('click', () => {
+      syncPanelOpen = !syncPanelOpen;
+      renderContent();
     });
 
     fileInput?.addEventListener('change', async () => {
@@ -275,6 +362,75 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
         showToast('URL 이미지를 색상 최적화하여 대기열에 추가했습니다.', 'success');
       } catch {
         showToast('유효한 이미지 주소를 확인해 주세요.', 'danger');
+      }
+    });
+
+    modal.querySelector('#jumbo-pull-remote')?.addEventListener('click', async () => {
+      saveSyncCredentials({ cloudUrl: draftCloudUrl, githubToken: draftGithubToken });
+      const res = await syncJumbotronFromRemote(true);
+      if (!modal.isConnected) return;
+      if (res.applied) {
+        const synced = gameStore.getState();
+        draftText = synced.jumbotronText;
+        draftImages = [...synced.jumbotronImages];
+        activePreviewIndex = 0;
+        renderContent();
+        showToast(`${res.source || '원격 서버'}에서 최신 전광판 설정을 불러왔습니다.`, 'success');
+      } else {
+        showToast('원격 전광판 설정이 아직 등록되지 않았습니다.', 'warning');
+      }
+    });
+
+    modal.querySelector('#jumbo-copy-link')?.addEventListener('click', async () => {
+      const res = buildJumbotronShareUrl(draftText, draftImages, Date.now());
+      if (!res.ok || !res.url) {
+        showToast(res.reason || '연동 링크를 만들 수 없습니다.', 'warning');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(res.url);
+        showToast('다른 컴퓨터에서 바로 여는 전광판 연동 링크가 복사되었습니다.', 'success');
+      } catch {
+        window.prompt('아래 링크를 복사해 다른 컴퓨터에서 열어 주세요:', res.url);
+      }
+    });
+
+    modal.querySelector('#jumbo-export-json')?.addEventListener('click', () => {
+      const jsonStr = exportJumbotronJson({
+        version: 1,
+        updatedAt: Date.now(),
+        text: draftText,
+        images: draftImages,
+      });
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'jumbotron-config.json';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('전광판 동기화 파일(.json)이 저장되었습니다.', 'success');
+    });
+
+    const importJsonInput = modal.querySelector('#jumbo-import-json') as HTMLInputElement | null;
+    importJsonInput?.addEventListener('change', async () => {
+      const file = importJsonInput.files?.[0];
+      if (!file) return;
+      try {
+        const raw = await file.text();
+        const parsed = parseJumbotronJson(raw);
+        if (!parsed) {
+          showToast('올바른 전광판 동기화(.json) 파일이 아닙니다.', 'danger');
+          return;
+        }
+        clearedByUser = false;
+        draftText = parsed.text;
+        draftImages = parsed.images;
+        activePreviewIndex = 0;
+        renderContent();
+        showToast('동기화 파일에서 전광판 설정을 불러왔습니다. [저장 및 적용]을 눌러 반영하세요.', 'success');
+      } catch {
+        showToast('파일을 읽는 중 오류가 발생했습니다.', 'danger');
       }
     });
 
@@ -343,19 +499,43 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
       renderContent();
     });
 
-    modal.querySelector('#jumbo-save-btn')?.addEventListener('click', () => {
-      gameStore.getState().setJumbotronConfig(draftText, draftImages);
-      showToast('경기장 전광판 설정이 저장되었습니다.', 'success');
+    modal.querySelector('#jumbo-save-btn')?.addEventListener('click', async () => {
+      const nowTs = Date.now();
+      saveSyncCredentials({ cloudUrl: draftCloudUrl, githubToken: draftGithubToken });
+      gameStore.getState().setJumbotronConfig(draftText, draftImages, nowTs);
+
+      const hasCloudTarget = Boolean(draftCloudUrl.trim() || draftGithubToken.trim());
+      if (hasCloudTarget) {
+        const pubRes = await publishJumbotronToCloud({
+          version: 1,
+          updatedAt: nowTs,
+          text: draftText,
+          images: draftImages,
+        });
+        if (pubRes.ok) {
+          showToast(`전광판 저장 및 [${pubRes.target}] 실시간 연동 완료!`, 'success');
+        } else {
+          showToast(`로컬 저장 완료 (원격 게시 실패: ${pubRes.error})`, 'warning');
+        }
+      } else {
+        showToast('경기장 전광판 설정이 저장되었습니다.', 'success');
+      }
       closeModal();
     });
 
-    modal.querySelector('#jumbo-reset-btn')?.addEventListener('click', () => {
+    modal.querySelector('#jumbo-reset-btn')?.addEventListener('click', async () => {
+      const nowTs = Date.now();
       clearedByUser = true;
       draftText = '';
       draftImages = [];
       activePreviewIndex = 0;
       draftUrlInput = '';
-      gameStore.getState().setJumbotronConfig('', []);
+      saveSyncCredentials({ cloudUrl: draftCloudUrl, githubToken: draftGithubToken });
+      gameStore.getState().setJumbotronConfig('', [], nowTs);
+
+      if (draftCloudUrl.trim() || draftGithubToken.trim()) {
+        await publishJumbotronToCloud({ version: 1, updatedAt: nowTs, text: '', images: [] });
+      }
       showToast('전광판이 기본 상태로 초기화되었습니다.');
       renderContent();
     });
@@ -369,7 +549,7 @@ export function openJumbotronEditorModal(onClose?: () => void): HTMLElement | nu
 
   renderContent();
 
-  // Auto-optimize any legacy saved images on modal open so preview immediately harmonizes
+  // Auto-optimize any legacy saved images on modal open so preview harmonizes immediately
   if (draftImages.length > 0) {
     const initialSnapshot = [...draftImages];
     void (async () => {

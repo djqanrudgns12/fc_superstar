@@ -54,6 +54,7 @@ export interface PersistedGameData {
   jumbotronText?: string;
   jumbotronImages?: string[];
   jumbotronImageDataUrl?: string | null;
+  jumbotronUpdatedAt?: number;
   goldenBallUnlocked?: boolean;
   goldenBallActive?: boolean;
   legendDribblerUnlocked?: boolean;

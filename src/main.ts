@@ -3,6 +3,8 @@ import './presentation/styles/global.css';
 
 import { APP_META } from './shared/config/appMeta';
 import { gameStore } from './infrastructure/stores/gameStore';
+import { readSyncParamsFromUrl, syncJumbotronFromRemote } from './infrastructure/storage/jumbotronSync';
+import { showToast } from './presentation/ui/components';
 import { Router } from './presentation/ui/Router';
 import { renderHomeScreen } from './presentation/ui/screens/HomeScreen';
 import { renderShopScreen } from './presentation/ui/screens/ShopScreen';
@@ -23,8 +25,20 @@ document.documentElement.dataset.appName = APP_META.name;
 document.documentElement.dataset.appVersion = APP_META.version;
 window.__APP_META__ = APP_META;
 
-// 1. Initialize Game Store
+// 1. Initialize Game Store & Cross-Computer Jumbotron Sync
 gameStore.getState().initialize();
+
+const urlSync = readSyncParamsFromUrl();
+if (urlSync.payload) {
+  gameStore
+    .getState()
+    .setJumbotronConfig(urlSync.payload.text, urlSync.payload.images, urlSync.payload.updatedAt);
+  setTimeout(() => {
+    showToast('다른 컴퓨터의 전광판 설정이 연동되었습니다.', 'success');
+  }, 300);
+} else {
+  void syncJumbotronFromRemote();
+}
 
 // 2. Setup Router & Register Screens
 const router = new Router('menu-ui');

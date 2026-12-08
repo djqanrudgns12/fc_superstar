@@ -168,7 +168,7 @@ class Canvas2DGraphicsAdapter {
   }
 }
 
-const BAKED_STADIUM_TEX_PREFIX = 'fc_superstar_baked_stadium_v9_';
+const BAKED_STADIUM_TEX_PREFIX = 'fc_superstar_baked_stadium_v10_';
 const STADIUM_LOGICAL_W = 3160;
 const STADIUM_LOGICAL_H = 1880;
 
@@ -974,100 +974,114 @@ function drawTieredCrowdGrandstands(
  * plus smooth curved corner shoulder wall curbs leaving the 4 corner entrance openings free.
  */
 function drawDynamicSponsorBoards(gfx: Phaser.GameObjects.Graphics, pad: number, ledW: number) {
-  const boardCasing = 0x141416;
-  const boardFace = 0x1E2024;
-  const borderLight = 0xD4AF37;
+  const boardCasing = 0x061026;
+  const boardFace = 0x0B2358;
+  const borderLight = 0x00D4FF;
 
-  // Curved Corner Retaining Walls (leaving central entrance arc [aMid - 0.28 .. aMid + 0.28] open)
+  // Curved Corner Retaining LED Ribbons (leaving central entrance arc [aMid - 0.28 .. aMid + 0.28] open)
   for (const c of BOWL_CORNERS) {
     const aMid = (c.aStart + c.aEnd) * 0.5;
     fillIsoCornerWedge(gfx, c.cx, c.cy, pad, pad + ledW, c.aStart, aMid - 0.28, boardCasing, 1.0, 0, 0, 5);
     fillIsoCornerWedge(gfx, c.cx, c.cy, pad + 2, pad + ledW - 2, c.aStart, aMid - 0.28, boardFace, 1.0, 0, 0, 5);
-    drawIsoArc(gfx, c.cx, c.cy, pad + ledW * 0.5, c.aStart, aMid - 0.29, borderLight, 1.5, 5);
+    drawIsoArc(gfx, c.cx, c.cy, pad + ledW * 0.5, c.aStart, aMid - 0.29, borderLight, 1.6, 5);
 
     fillIsoCornerWedge(gfx, c.cx, c.cy, pad, pad + ledW, aMid + 0.28, c.aEnd, boardCasing, 1.0, 0, 0, 5);
     fillIsoCornerWedge(gfx, c.cx, c.cy, pad + 2, pad + ledW - 2, aMid + 0.28, c.aEnd, boardFace, 1.0, 0, 0, 5);
-    drawIsoArc(gfx, c.cx, c.cy, pad + ledW * 0.5, aMid + 0.29, c.aEnd, borderLight, 1.5, 5);
+    drawIsoArc(gfx, c.cx, c.cy, pad + ledW * 0.5, aMid + 0.29, c.aEnd, borderLight, 1.6, 5);
   }
 
-  // Top Touchline LED Board Slot (Split symmetrically around Players' Entrance Hall)
+  // Top Touchline Electric LED Ribbon Slot (Split symmetrically around Players' Entrance Hall)
   const tunnelMinX = PITCH_HALF_W - 57;
   const tunnelMaxX = PITCH_HALF_W + 57;
   const rightBoardW = PITCH_WIDTH - tunnelMaxX;
 
   drawIsoRect(gfx, 0, -pad - ledW, tunnelMinX, ledW, boardCasing, 1.0);
   drawIsoRect(gfx, 2, -pad - ledW + 2, tunnelMinX - 4, ledW - 4, boardFace, 1.0);
-  strokeIsoRect(gfx, 2, -pad - ledW + 2, tunnelMinX - 4, ledW - 4, borderLight, 1.5, 0.85);
+  strokeIsoRect(gfx, 2, -pad - ledW + 2, tunnelMinX - 4, ledW - 4, borderLight, 1.6, 0.9);
 
   drawIsoRect(gfx, tunnelMaxX, -pad - ledW, rightBoardW, ledW, boardCasing, 1.0);
   drawIsoRect(gfx, tunnelMaxX + 2, -pad - ledW + 2, rightBoardW - 4, ledW - 4, boardFace, 1.0);
-  strokeIsoRect(gfx, tunnelMaxX + 2, -pad - ledW + 2, rightBoardW - 4, ledW - 4, borderLight, 1.5, 0.85);
+  strokeIsoRect(gfx, tunnelMaxX + 2, -pad - ledW + 2, rightBoardW - 4, ledW - 4, borderLight, 1.6, 0.9);
 
-  const blockW = 120;
-  for (let x = 15; x < PITCH_WIDTH - blockW; x += blockW + 30) {
+  const ledColors = [0x00D4FF, 0x2563EB, 0xD946EF, 0x38BDF8];
+  const blockW = 92;
+  let blockIdx = 0;
+  for (let x = 12; x < PITCH_WIDTH - blockW; x += blockW + 18) {
     if (x + blockW > tunnelMinX - 6 && x < tunnelMaxX + 6) continue;
-    const isGold = (Math.floor(x) % 2 === 0);
-    const badgeColor = isGold ? 0xB89B68 : 0x2A629A;
-    drawIsoRect(gfx, x, -pad - ledW + 4, blockW, ledW - 8, badgeColor, 0.9);
-    drawIsoRect(gfx, x + 4, -pad - ledW + 6, blockW - 8, 2, 0xFFFFFF, 0.8);
+    const badgeColor = ledColors[blockIdx++ % ledColors.length];
+    drawIsoRect(gfx, x, -pad - ledW + 3, blockW, ledW - 6, badgeColor, 0.88);
+    drawIsoRect(gfx, x + 6, -pad - ledW + 5, blockW * 0.42, 2.5, 0xE0F2FE, 0.92);
   }
 
-  // Bottom Touchline LED Board Slot
+  // Bottom Touchline Electric LED Ribbon Slot
   drawIsoRect(gfx, 0, PITCH_HEIGHT + pad, PITCH_WIDTH, ledW, boardCasing, 1.0);
   drawIsoRect(gfx, 2, PITCH_HEIGHT + pad + 2, PITCH_WIDTH - 4, ledW - 4, boardFace, 1.0);
-  strokeIsoRect(gfx, 2, PITCH_HEIGHT + pad + 2, PITCH_WIDTH - 4, ledW - 4, borderLight, 1.5, 0.85);
+  strokeIsoRect(gfx, 2, PITCH_HEIGHT + pad + 2, PITCH_WIDTH - 4, ledW - 4, borderLight, 1.6, 0.9);
 
-  for (let x = 25; x < PITCH_WIDTH - blockW; x += blockW + 35) {
-    const badgeColor = (Math.floor(x) % 3 === 0) ? 0xC0392B : 0x27AE60;
-    drawIsoRect(gfx, x, PITCH_HEIGHT + pad + 4, blockW, ledW - 8, badgeColor, 0.9);
-    drawIsoRect(gfx, x + 4, PITCH_HEIGHT + pad + 6, blockW - 8, 2, 0xFFFFFF, 0.8);
+  blockIdx = 1;
+  for (let x = 18; x < PITCH_WIDTH - blockW; x += blockW + 20) {
+    const badgeColor = ledColors[blockIdx++ % ledColors.length];
+    drawIsoRect(gfx, x, PITCH_HEIGHT + pad + 3, blockW, ledW - 6, badgeColor, 0.88);
+    drawIsoRect(gfx, x + 6, PITCH_HEIGHT + pad + 5, blockW * 0.42, 2.5, 0xE0F2FE, 0.92);
   }
 
-  // Left Behind-Goal LED Board Slot
+  // Left Behind-Goal Electric LED Ribbon Slot
   drawIsoRect(gfx, -pad - ledW, 0, ledW, PITCH_HEIGHT, boardCasing, 1.0);
   drawIsoRect(gfx, -pad - ledW + 2, 2, ledW - 4, PITCH_HEIGHT - 4, boardFace, 1.0);
-  strokeIsoRect(gfx, -pad - ledW + 2, 2, ledW - 4, PITCH_HEIGHT - 4, borderLight, 1.5, 0.85);
+  strokeIsoRect(gfx, -pad - ledW + 2, 2, ledW - 4, PITCH_HEIGHT - 4, borderLight, 1.6, 0.9);
+  for (let y = 20; y < PITCH_HEIGHT - 90; y += 110) {
+    const c = ledColors[Math.floor(y / 110) % ledColors.length];
+    drawIsoRect(gfx, -pad - ledW + 3, y, ledW - 6, 86, c, 0.85);
+    drawIsoRect(gfx, -pad - ledW + 5, y + 8, 2.5, 36, 0xE0F2FE, 0.9);
+  }
 
-  // Right Behind-Goal LED Board Slot
+  // Right Behind-Goal Electric LED Ribbon Slot
   drawIsoRect(gfx, PITCH_WIDTH + pad, 0, ledW, PITCH_HEIGHT, boardCasing, 1.0);
   drawIsoRect(gfx, PITCH_WIDTH + pad + 2, 2, ledW - 4, PITCH_HEIGHT - 4, boardFace, 1.0);
-  strokeIsoRect(gfx, PITCH_WIDTH + pad + 2, 2, ledW - 4, PITCH_HEIGHT - 4, borderLight, 1.5, 0.85);
+  strokeIsoRect(gfx, PITCH_WIDTH + pad + 2, 2, ledW - 4, PITCH_HEIGHT - 4, borderLight, 1.6, 0.9);
+  for (let y = 20; y < PITCH_HEIGHT - 90; y += 110) {
+    const c = ledColors[(Math.floor(y / 110) + 2) % ledColors.length];
+    drawIsoRect(gfx, PITCH_WIDTH + pad + 3, y, ledW - 6, 86, c, 0.85);
+    drawIsoRect(gfx, PITCH_WIDTH + pad + 5, y + 8, 2.5, 36, 0xE0F2FE, 0.9);
+  }
 }
 
 /**
- * Draws the Grand 3D Stadium Jumbotron Electronic Scoreboard above the North Grandstand
+ * Draws the Grand Panoramic LED Stadium Jumbotron Scoreboard above the North Grandstand
  */
 function drawStadiumScoreboard(gfx: Phaser.GameObjects.Graphics, pad: number, crowdD: number) {
   const boardCenterX = PITCH_HALF_W;
   const boardY = -pad - crowdD - 20;
-  const boardW = 280;
-  const boardH = 75;
+  const boardW = 310;
+  const boardH = 82;
   const leftX = boardCenterX - boardW / 2;
 
   const colW = 12;
-  const colColor = 0x1E1E22;
-  drawIsoRect(gfx, leftX + 25, boardY, colW, 40, colColor, 1.0);
-  drawIsoRect(gfx, leftX + boardW - 37, boardY, colW, 40, colColor, 1.0);
+  const colColor = 0x0D1526;
+  drawIsoRect(gfx, leftX + 26, boardY, colW, 42, colColor, 1.0);
+  drawIsoRect(gfx, leftX + boardW - 38, boardY, colW, 42, colColor, 1.0);
 
-  drawIsoRect(gfx, leftX, boardY, boardW, boardH, 0x111114, 1.0);
-  strokeIsoRect(gfx, leftX, boardY, boardW, boardH, 0xB89B68, 2.5, 1.0);
+  drawIsoRect(gfx, leftX, boardY, boardW, boardH, 0x061026, 1.0);
+  strokeIsoRect(gfx, leftX, boardY, boardW, boardH, 0x00D4FF, 2.4, 0.95);
 
-  drawIsoRect(gfx, leftX + 6, boardY + 6, boardW - 12, boardH - 12, 0x0A0B0E, 0.98);
+  drawIsoRect(gfx, leftX + 6, boardY + 6, boardW - 12, boardH - 12, 0x07132B, 0.98);
 
-  drawIsoRect(gfx, leftX + 16, boardY + 10, boardW - 32, 16, 0x1F2430, 0.95);
-  strokeIsoRect(gfx, leftX + 16, boardY + 10, boardW - 32, 16, 0x3A506B, 1.0, 0.8);
+  // Diagonal luminous stadium LED accent bars (Electric Cyan, Royal Blue, Neon Magenta)
+  drawIsoRect(gfx, leftX + 12, boardY + 10, boardW - 24, 15, 0x1668FF, 0.92);
+  drawIsoRect(gfx, leftX + 18, boardY + 12, (boardW - 36) * 0.45, 4, 0x00D4FF, 0.95);
+  strokeIsoRect(gfx, leftX + 12, boardY + 10, boardW - 24, 15, 0x38BDF8, 1.1, 0.88);
 
   const windowW = (boardW - 60) / 2;
-  drawIsoRect(gfx, leftX + 16, boardY + 32, windowW, boardH - 42, 0x1A2A3A, 0.9);
-  strokeIsoRect(gfx, leftX + 16, boardY + 32, windowW, boardH - 42, 0x4A90E2, 1.5, 0.9);
+  drawIsoRect(gfx, leftX + 14, boardY + 31, windowW, boardH - 42, 0x0E2452, 0.94);
+  strokeIsoRect(gfx, leftX + 14, boardY + 31, windowW, boardH - 42, 0x00D4FF, 1.6, 0.92);
 
-  drawIsoRect(gfx, leftX + 44 + windowW, boardY + 32, windowW, boardH - 42, 0x3A1A1A, 0.9);
-  strokeIsoRect(gfx, leftX + 44 + windowW, boardY + 32, windowW, boardH - 42, 0xE74C3C, 1.5, 0.9);
+  drawIsoRect(gfx, leftX + 46 + windowW, boardY + 31, windowW, boardH - 42, 0x1C1440, 0.94);
+  strokeIsoRect(gfx, leftX + 46 + windowW, boardY + 31, windowW, boardH - 42, 0xC84BFF, 1.6, 0.92);
 
   const isoTopCenter = worldToIso(boardCenterX, boardY);
-  gfx.fillStyle(0xD4AF37, 1);
+  gfx.fillStyle(0x00D4FF, 1);
   fillFastCircle(gfx, isoTopCenter.x, isoTopCenter.y - 12, 5, 12);
-  gfx.lineStyle(1.5, 0xFFFFFF, 0.9);
+  gfx.lineStyle(1.5, 0xFFFFFF, 0.92);
   gfx.strokeCircle(isoTopCenter.x, isoTopCenter.y - 12, 7);
 }
 
