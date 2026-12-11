@@ -60,6 +60,7 @@ import { syncJumbotronFromRemote } from '../../infrastructure/storage/jumbotronS
 import {
   virtualTouchInput,
   resetVirtualTouchInput,
+  isMobileOrTabletEnv,
   type TouchActionType,
 } from '../ui/TouchControls';
 
@@ -464,7 +465,7 @@ export class MatchScene extends Phaser.Scene {
       this.time.paused = false;
       this.time.timeScale = 1;
     }
-    this.cameraViewMode = this.scale.width < this.scale.height ? 1 : 0;
+    this.cameraViewMode = isMobileOrTabletEnv() ? 1 : 0;
     resetVirtualTouchInput();
   }
 
@@ -675,9 +676,22 @@ export class MatchScene extends Phaser.Scene {
     }) as EventListener;
     window.addEventListener('app:touch-action', onTouchAction);
 
+    const onMobileTabletDetected = () => {
+      if (!this.scene.isActive()) return;
+      if (isMobileOrTabletEnv() && this.cameraViewMode !== 1) {
+        this.cameraViewMode = 1;
+        this.updateCameraInstant();
+        this.renderRadar();
+      }
+    };
+    window.addEventListener('app:mobile-tablet-detected', onMobileTabletDetected);
+
     // Keep viewport layout crisp on window resize
     const onResize = () => {
       if (!this.scene.isActive()) return;
+      if (isMobileOrTabletEnv()) {
+        this.cameraViewMode = 1;
+      }
       this.updateCameraInstant();
       this.syncScreenUiLayout();
       this.renderRadar();
@@ -687,6 +701,7 @@ export class MatchScene extends Phaser.Scene {
       this.scale.off('resize', onResize);
       window.removeEventListener('app:jumbotron-updated', onJumbotronUpdated);
       window.removeEventListener('app:touch-action', onTouchAction);
+      window.removeEventListener('app:mobile-tablet-detected', onMobileTabletDetected);
       resetVirtualTouchInput();
       this.clearJumbotronMedia();
     });
@@ -4073,7 +4088,17 @@ export class MatchScene extends Phaser.Scene {
   }
 
   public toggleCameraViewMode() {
-    // Toggles strictly between 0 (하늘 고정 뷰) and 1 (3인칭 추적 뷰) — 1st-person removed!
+    // Mobile phones and tablets (including Samsung Galaxy Tab) are locked strictly to 3rd-Person Follow View
+    if (isMobileOrTabletEnv()) {
+      this.cameraViewMode = 1;
+      this.cameras.main.setZoom(this.getCameraZoomForMode(1));
+      this.syncScreenUiLayout();
+      this.showRefereeMessage('[시점] 모바일/태블릿은 3인칭 추적 뷰 고정', 1300);
+      this.renderRadar();
+      return;
+    }
+
+    // Desktop toggles strictly between 0 (하늘 고정 뷰) and 1 (3인칭 추적 뷰)
     this.cameraViewMode = (this.cameraViewMode === 0 ? 1 : 0) as 0 | 1;
     this.cameras.main.setZoom(this.getCameraZoomForMode(this.cameraViewMode));
     this.syncScreenUiLayout();
@@ -4087,6 +4112,9 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private updateCamera() {
+    if (isMobileOrTabletEnv() && this.cameraViewMode !== 1) {
+      this.cameraViewMode = 1;
+    }
     this.cameras.main.setZoom(this.getCameraZoomForMode(this.cameraViewMode));
     if (this.cameraViewMode === 0) {
       const targetX = -this.scale.width / 2;
@@ -4108,6 +4136,9 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private updateCameraInstant() {
+    if (isMobileOrTabletEnv() && this.cameraViewMode !== 1) {
+      this.cameraViewMode = 1;
+    }
     this.cameras.main.setZoom(this.getCameraZoomForMode(this.cameraViewMode));
     if (this.cameraViewMode === 0) {
       this.cameras.main.scrollX = -this.scale.width / 2;

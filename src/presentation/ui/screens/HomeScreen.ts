@@ -446,7 +446,7 @@ export function renderHomeScreen(container: HTMLElement): void {
         <span><kbd>T</kbd> 전술 전환</span>
       </div>
       <div class="home-controls-mobile">
-        모바일 터치: 좌측 조이스틱 이동 · 우측 슛(길게 누르기)/패스/태클/GK/시점 버튼
+        모바일/태블릿: 좌측 조이스틱 이동 · 우측 슛(길게 누르기)/패스/태클/GK 버튼 (3인칭 추적 뷰 고정)
       </div>
     </div>
   `;

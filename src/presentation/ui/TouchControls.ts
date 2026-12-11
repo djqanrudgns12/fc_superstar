@@ -20,6 +20,35 @@ export function resetVirtualTouchInput(): void {
 
 let runtimeTouchDetected = false;
 
+export function isMobileOrTabletEnv(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const platform = typeof navigator !== 'undefined' ? navigator.platform || '' : '';
+  const maxTouch = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
+  const hasTouchApi = maxTouch > 0 || 'ontouchstart' in window;
+  const isWindows = /Windows/i.test(ua);
+
+  // Explicit mobile/tablet & Samsung Galaxy Tab user agents
+  if (/Android|iPhone|iPad|iPod|Mobile|Tablet|SamsungBrowser|SM-T|SM-X|SM-P|Silk|Kindle/i.test(ua)) {
+    return true;
+  }
+  // iPadOS Safari Desktop Mode
+  if (platform === 'MacIntel' && maxTouch > 1) {
+    return true;
+  }
+  // Samsung Galaxy Tab running Samsung Internet Desktop Mode (spoofs X11; Linux with touch)
+  if (/Linux/i.test(ua) && !isWindows && (hasTouchApi || Boolean(window.matchMedia?.('(any-pointer: coarse)').matches))) {
+    return true;
+  }
+  if (window.matchMedia?.('(pointer: coarse)').matches) {
+    return true;
+  }
+  if (runtimeTouchDetected && !isWindows) {
+    return true;
+  }
+  return (window.innerWidth || 1280) <= 1024;
+}
+
 export function isTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
   if (runtimeTouchDetected) return true;
@@ -27,9 +56,7 @@ export function isTouchDevice(): boolean {
   if ((navigator.maxTouchPoints || 0) > 0) return true;
   if (window.matchMedia?.('(pointer: coarse)').matches) return true;
   if (window.matchMedia?.('(any-pointer: coarse)').matches) return true;
-  if (/Android|iPhone|iPad|iPod|SamsungBrowser|Tablet|SM-T|SM-X|SM-P/i.test(navigator.userAgent || '')) {
-    return true;
-  }
+  if (isMobileOrTabletEnv()) return true;
   return (window.innerWidth || 1280) <= 1024;
 }
 
@@ -81,6 +108,9 @@ export class TouchControls {
         runtimeTouchDetected = true;
         if (this.mode !== 'hidden') {
           this.syncVisibility();
+        }
+        if (isMobileOrTabletEnv()) {
+          window.dispatchEvent(new CustomEvent('app:mobile-tablet-detected'));
         }
       }
     };
@@ -274,7 +304,6 @@ export class TouchControls {
         ? `
           <div class="touch-actions-pad touch-actions-match">
             <div class="touch-btn-row touch-btn-row-top">
-              <button type="button" class="touch-btn touch-btn-cam" data-action="toggle-camera">시점</button>
               <button type="button" class="touch-btn touch-btn-gk" data-action="gk-dive">GK</button>
             </div>
             <div class="touch-btn-row touch-btn-row-bottom">
@@ -401,7 +430,6 @@ export class TouchControls {
       { selector: '.touch-btn-pass', action: 'pass' },
       { selector: '.touch-btn-tackle', action: 'tackle' },
       { selector: '.touch-btn-gk', action: 'gk-dive' },
-      { selector: '.touch-btn-cam', action: 'toggle-camera' },
     ];
 
     for (const item of tapActions) {
