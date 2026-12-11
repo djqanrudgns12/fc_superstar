@@ -37,6 +37,7 @@ export class InGameHUD {
   private subBtnEl: HTMLElement | null = null;
   private tacticBtnEl: HTMLElement | null = null;
   private jumboBtnEl: HTMLElement | null = null;
+  private touchPadBtnEl: HTMLElement | null = null;
   private surrenderModalEl: HTMLElement | null = null;
   private pauseModalEl: HTMLElement | null = null;
   private subModalEl: HTMLElement | null = null;
@@ -50,6 +51,7 @@ export class InGameHUD {
   private onGetSubStateCallback?: () => SubstitutionStatePayload | null;
   private onSubstituteCallback?: (outActorId: string, inPlayerId: string) => boolean;
   private onCycleTacticCallback?: () => TacticalMentality;
+  private onToggleTouchControlsCallback?: () => boolean;
 
   constructor(containerId = 'game-hud') {
     const el = document.getElementById(containerId);
@@ -65,6 +67,7 @@ export class InGameHUD {
     onGetSubState?: () => SubstitutionStatePayload | null;
     onSubstitute?: (outActorId: string, inPlayerId: string) => boolean;
     onCycleTactic?: () => TacticalMentality;
+    onToggleTouchControls?: () => boolean;
   }) {
     this.onPauseCallback = callbacks.onPause;
     this.onResumeCallback = callbacks.onResume;
@@ -73,6 +76,7 @@ export class InGameHUD {
     this.onGetSubStateCallback = callbacks.onGetSubState;
     this.onSubstituteCallback = callbacks.onSubstitute;
     this.onCycleTacticCallback = callbacks.onCycleTactic;
+    this.onToggleTouchControlsCallback = callbacks.onToggleTouchControls;
 
     this.container.innerHTML = `
       <div class="hud-top-bar">
@@ -86,6 +90,7 @@ export class InGameHUD {
         <span class="hud-team-name">AI FC</span>
         <span class="hud-timer num" id="hud-timer">00:00 [1H]</span>
         <div class="hud-actions-group">
+          <button type="button" class="hud-action-btn" id="btn-touchpad" title="터치 게임패드 켜기/끄기">패드</button>
           <button type="button" class="hud-action-btn" id="btn-tactic">전술: 균형</button>
           <button type="button" class="hud-action-btn" id="btn-jumbotron">전광판</button>
           <button type="button" class="hud-action-btn" id="btn-sub">교체 (5)</button>
@@ -112,6 +117,7 @@ export class InGameHUD {
     this.subBtnEl = this.container.querySelector('#btn-sub');
     this.tacticBtnEl = this.container.querySelector('#btn-tactic');
     this.jumboBtnEl = this.container.querySelector('#btn-jumbotron');
+    this.touchPadBtnEl = this.container.querySelector('#btn-touchpad');
     this.syncJumbotronAdminButton();
 
     this.container.querySelector('#btn-pause')?.addEventListener('click', () => {
@@ -129,11 +135,28 @@ export class InGameHUD {
       }
     });
 
+    this.touchPadBtnEl?.addEventListener('click', () => {
+      if (this.onToggleTouchControlsCallback) {
+        const visible = this.onToggleTouchControlsCallback();
+        this.syncTouchPadButton(visible);
+      }
+    });
+
+    window.addEventListener('app:touch-visibility-changed', ((e: CustomEvent<{ visible?: boolean }>) => {
+      this.syncTouchPadButton(Boolean(e.detail?.visible));
+    }) as EventListener);
+
     this.jumboBtnEl?.addEventListener('click', () => {
       this.showJumbotronModal();
     });
 
     this.setupEventListeners();
+  }
+
+  private syncTouchPadButton(visible: boolean) {
+    if (!this.touchPadBtnEl) return;
+    this.touchPadBtnEl.classList.toggle('pad-on', visible);
+    this.touchPadBtnEl.textContent = visible ? '패드 ON' : '패드';
   }
 
   private syncJumbotronAdminButton() {

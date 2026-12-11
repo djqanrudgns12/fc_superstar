@@ -2847,7 +2847,7 @@ export class MatchScene extends Phaser.Scene {
     }
 
     // Sprint Boost: Shift key
-    const isSprinting = this.p1Keys.SHIFT.isDown;
+    const isSprinting = Boolean(this.p1Keys?.SHIFT?.isDown);
     if (isSprinting) {
       if (actor.specialAbility === '치타 스프린트') {
         speed *= 1.50;
@@ -2859,10 +2859,10 @@ export class MatchScene extends Phaser.Scene {
     // Directional Input: Standard 8-way screen/pitch directional movement (Sky / 3rd-Person)
     const dt = delta / 1000;
     const allowArrows = !this.isPvPMode;
-    const leftDown = this.wasdKeys.A.isDown || (allowArrows && this.cursors.left.isDown);
-    const rightDown = this.wasdKeys.D.isDown || (allowArrows && this.cursors.right.isDown);
-    const upDown = this.wasdKeys.W.isDown || (allowArrows && this.cursors.up.isDown);
-    const downDown = this.wasdKeys.S.isDown || (allowArrows && this.cursors.down.isDown);
+    const leftDown = Boolean(this.wasdKeys?.A?.isDown || (allowArrows && this.cursors?.left?.isDown));
+    const rightDown = Boolean(this.wasdKeys?.D?.isDown || (allowArrows && this.cursors?.right?.isDown));
+    const upDown = Boolean(this.wasdKeys?.W?.isDown || (allowArrows && this.cursors?.up?.isDown));
+    const downDown = Boolean(this.wasdKeys?.S?.isDown || (allowArrows && this.cursors?.down?.isDown));
 
     if (leftDown) vx -= 1;
     if (rightDown) vx += 1;
@@ -2915,14 +2915,14 @@ export class MatchScene extends Phaser.Scene {
     }
 
     // 2P Sprint
-    if (this.p2SprintKeyShift.isDown) {
+    if (this.p2SprintKeyShift?.isDown) {
       speed *= 1.34;
     }
 
-    if (this.cursors.left.isDown) vx -= 1;
-    if (this.cursors.right.isDown) vx += 1;
-    if (this.cursors.up.isDown) vy -= 1;
-    if (this.cursors.down.isDown) vy += 1;
+    if (this.cursors?.left?.isDown) vx -= 1;
+    if (this.cursors?.right?.isDown) vx += 1;
+    if (this.cursors?.up?.isDown) vy -= 1;
+    if (this.cursors?.down?.isDown) vy += 1;
 
     if (vx !== 0 || vy !== 0) {
       const len = Math.sqrt(vx * vx + vy * vy);

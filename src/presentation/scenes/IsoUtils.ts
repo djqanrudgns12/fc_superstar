@@ -168,13 +168,36 @@ class Canvas2DGraphicsAdapter {
   }
 }
 
-const BAKED_STADIUM_TEX_PREFIX = 'fc_superstar_baked_stadium_v10_';
+const BAKED_STADIUM_TEX_PREFIX = 'fc_superstar_baked_stadium_v11_';
 const STADIUM_LOGICAL_W = 3160;
 const STADIUM_LOGICAL_H = 1880;
 
-const BAKED_CITY_TEX_PREFIX = 'fc_superstar_baked_city_v5_';
+const BAKED_CITY_TEX_PREFIX = 'fc_superstar_baked_city_v6_';
 const CITY_LOGICAL_W = 3960;
 const CITY_LOGICAL_H = 3160;
+
+function getSafeBakedTextureMaxDim(scene: Phaser.Scene): number {
+  const isMobileOrTablet =
+    typeof navigator !== 'undefined' &&
+    ((navigator.maxTouchPoints || 0) > 0 ||
+      /Android|iPhone|iPad|iPod|SamsungBrowser|Tablet|SM-T|SM-X|SM-P/i.test(navigator.userAgent || '') ||
+      (typeof window !== 'undefined' && (window.innerWidth || 1280) <= 1180));
+
+  let glMaxTex = isMobileOrTablet ? 2048 : 4096;
+  try {
+    const renderer = scene.game?.renderer as { gl?: WebGLRenderingContext | WebGL2RenderingContext } | undefined;
+    if (renderer?.gl) {
+      const queried = renderer.gl.getParameter(renderer.gl.MAX_TEXTURE_SIZE);
+      if (typeof queried === 'number' && queried >= 1024) {
+        glMaxTex = queried;
+      }
+    }
+  } catch {
+    // Fallback to safe conservative limits
+  }
+
+  return isMobileOrTablet ? Math.min(glMaxTex, 2048) : Math.min(glMaxTex, 4096);
+}
 
 export function getStadiumBackgroundHex(timeOfDay: StadiumTimeOfDay = 'day'): string {
   if (timeOfDay === 'noon') return '#344E39';
@@ -188,23 +211,27 @@ export function getStadiumBackgroundHex(timeOfDay: StadiumTimeOfDay = 'day'): st
  *    crosswalks, sidewalks, cars & team bus, parking lot, fan park with fountain, and 3D buildings)
  * 2. The tiered World Cup Stadium itself (outer facade rim, grandstands, 430+ spectators,
  *    LED boards, jumbotron, striped turf, lines, and 3D goals)
- * keyed by StadiumTimeOfDay ('day' | 'noon' | 'night') for locked 60 FPS rendering!
+ * keyed by StadiumTimeOfDay ('day' | 'noon' | 'night') and safe GPU texture budget.
  */
 export function createBakedStadiumImage(
   scene: Phaser.Scene,
   timeOfDay: StadiumTimeOfDay = 'day'
 ): Phaser.GameObjects.Image {
-  const cityKey = `${BAKED_CITY_TEX_PREFIX}${timeOfDay}`;
-  const stadiumKey = `${BAKED_STADIUM_TEX_PREFIX}${timeOfDay}`;
+  const maxTexDim = getSafeBakedTextureMaxDim(scene);
+  const qualityBucket = maxTexDim <= 2048 ? 'mobile' : 'hd';
+  const cityKey = `${BAKED_CITY_TEX_PREFIX}${qualityBucket}_${timeOfDay}`;
+  const stadiumKey = `${BAKED_STADIUM_TEX_PREFIX}${qualityBucket}_${timeOfDay}`;
 
   if (!scene.textures.exists(cityKey)) {
+    const cityScale = Math.min(1, maxTexDim / CITY_LOGICAL_W, maxTexDim / CITY_LOGICAL_H);
     const cityCanvas = document.createElement('canvas');
-    cityCanvas.width = CITY_LOGICAL_W;
-    cityCanvas.height = CITY_LOGICAL_H;
+    cityCanvas.width = Math.max(512, Math.round(CITY_LOGICAL_W * cityScale));
+    cityCanvas.height = Math.max(512, Math.round(CITY_LOGICAL_H * cityScale));
 
     const cityCtx = cityCanvas.getContext('2d');
     if (cityCtx) {
       cityCtx.save();
+      cityCtx.scale(cityScale, cityScale);
       cityCtx.translate(CITY_LOGICAL_W * 0.5, CITY_LOGICAL_H * 0.5);
       const cityAdapter = new Canvas2DGraphicsAdapter(cityCtx) as unknown as Phaser.GameObjects.Graphics;
       drawAerialCityAndStadiumExterior(cityAdapter, timeOfDay);
@@ -219,10 +246,10 @@ export function createBakedStadiumImage(
   cityImg.setDepth(-1005);
 
   if (!scene.textures.exists(stadiumKey)) {
-    const texScale = 1.28; // 4045 x 2406 (< 4096 WebGL universal limit, crisp & unclipped!)
+    const texScale = Math.min(1.28, maxTexDim / STADIUM_LOGICAL_W, maxTexDim / STADIUM_LOGICAL_H);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(STADIUM_LOGICAL_W * texScale);
-    canvas.height = Math.round(STADIUM_LOGICAL_H * texScale);
+    canvas.width = Math.max(512, Math.round(STADIUM_LOGICAL_W * texScale));
+    canvas.height = Math.max(512, Math.round(STADIUM_LOGICAL_H * texScale));
 
     const ctx = canvas.getContext('2d');
     if (ctx) {

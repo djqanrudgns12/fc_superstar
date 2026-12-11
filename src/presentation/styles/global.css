@@ -2718,7 +2718,13 @@ h3 { font-size: var(--font-size-lg); }
   }
 }
 
-/* ── 7. MOBILE VIRTUAL GAMEPAD & QR TOUCH OPTIMIZATION ── */
+.hud-action-btn.pad-on {
+  border-color: rgba(0, 212, 255, 0.75);
+  background: rgba(0, 212, 255, 0.22);
+  color: #E0F2FE;
+}
+
+/* ── 7. MOBILE VIRTUAL GAMEPAD & QR / TABLET TOUCH OPTIMIZATION ── */
 .home-controls-mobile {
   display: none;
   font-size: 11px;
@@ -2728,11 +2734,68 @@ h3 { font-size: var(--font-size-lg); }
   margin-top: 2px;
 }
 
-@media (max-width: 900px), (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse), (any-pointer: coarse) {
   .home-controls-mobile {
     display: block;
   }
+}
 
+body.touch-controls-active .hud-top-bar {
+  padding: calc(6px + env(safe-area-inset-top))
+    calc(8px + env(safe-area-inset-right))
+    6px
+    calc(8px + env(safe-area-inset-left));
+  gap: 5px 10px;
+}
+
+body.touch-controls-active .hud-team-name {
+  font-size: 11px;
+}
+
+body.touch-controls-active .hud-score {
+  font-size: 1.2rem;
+}
+
+body.touch-controls-active .hud-timer {
+  font-size: 12px;
+}
+
+body.touch-controls-active .hud-action-btn,
+body.touch-controls-active .hud-actions-group .hud-pause-btn {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+/* Float active player chip cleanly at bottom-center so left/right thumb pads stay clear */
+body.touch-controls-active .hud-bottom-bar {
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: min(56vw, 260px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(14, 19, 28, 0.76);
+  border: 1px solid rgba(184, 155, 104, 0.35);
+  pointer-events: none;
+  justify-content: center;
+  align-items: center;
+}
+
+body.touch-controls-active .hud-player-info {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.touch-controls-active .hud-controls {
+  display: none;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
   .hud-top-bar {
     padding: calc(6px + env(safe-area-inset-top))
       calc(8px + env(safe-area-inset-right))
@@ -2760,14 +2823,13 @@ h3 { font-size: var(--font-size-lg); }
     font-size: 11px;
   }
 
-  /* Float active player chip neatly at bottom-center so thumb pads stay 100% clear */
   .hud-bottom-bar {
     bottom: calc(10px + env(safe-area-inset-bottom));
     left: 50%;
     right: auto;
     transform: translateX(-50%);
     width: auto;
-    max-width: min(56vw, 240px);
+    max-width: min(56vw, 260px);
     padding: 5px 12px;
     border-radius: 999px;
     background: rgba(14, 19, 28, 0.76);

@@ -14,7 +14,7 @@ import { renderTrainingScreen } from './presentation/ui/screens/TrainingScreen';
 import { renderMatchResultScreen } from './presentation/ui/screens/MatchResultScreen';
 import { renderAcquisitionScreen } from './presentation/ui/screens/AcquisitionScreen';
 import { InGameHUD } from './presentation/ui/HUD';
-import { TouchControls } from './presentation/ui/TouchControls';
+import { TouchControls, isTouchDevice } from './presentation/ui/TouchControls';
 
 import { BootScene } from './presentation/scenes/BootScene';
 import { MatchScene } from './presentation/scenes/MatchScene';
@@ -51,15 +51,25 @@ router.register('training', renderTrainingScreen);
 router.register('matchResult', renderMatchResultScreen);
 router.register('acquisition', renderAcquisitionScreen);
 
-// 3. Setup Crisp HiDPI Phaser Game (prevents blurry upscaling & optimizes mobile DPR)
+// 3. Setup Crisp HiDPI Phaser Game (caps tablet/mobile backbuffer safely within GPU limits)
 function getHiDPICanvasSize(): { width: number; height: number } {
-  const isMobile = (window.innerWidth || 1280) <= 900 || (navigator.maxTouchPoints || 0) > 0;
+  const mobileOrTablet = isTouchDevice();
   const rawDpr = window.devicePixelRatio || 1;
-  const dpr = isMobile
-    ? Math.min(Math.max(rawDpr, 1), 1.75)
-    : Math.min(Math.max(rawDpr, 1.5), 2);
-  const w = Math.max(320, Math.round((window.innerWidth || 1280) * dpr));
-  const h = Math.max(320, Math.round((window.innerHeight || 720) * dpr));
+  const maxDpr = mobileOrTablet ? 1.6 : 2;
+  const minDpr = mobileOrTablet ? 1 : 1.5;
+  const dpr = Math.min(Math.max(rawDpr, minDpr), maxDpr);
+
+  const cssW = Math.max(320, window.innerWidth || 1280);
+  const cssH = Math.max(320, window.innerHeight || 720);
+  let w = Math.round(cssW * dpr);
+  let h = Math.round(cssH * dpr);
+
+  const maxCanvasDim = mobileOrTablet ? 1920 : 3840;
+  if (w > maxCanvasDim || h > maxCanvasDim) {
+    const scale = Math.min(maxCanvasDim / w, maxCanvasDim / h);
+    w = Math.max(320, Math.round(w * scale));
+    h = Math.max(320, Math.round(h * scale));
+  }
   return { width: w, height: h };
 }
 
@@ -162,11 +172,17 @@ hud.init({
     }
     return 'balanced';
   },
+  onToggleTouchControls: () => touchControls.toggleManual(),
 });
 
 // 5. Custom Event Listeners for Game Transitions
 window.addEventListener('app:start-match', ((e: CustomEvent) => {
+  const gameEl = document.getElementById('game-container');
+  const menuEl = document.getElementById('menu-ui');
+  if (menuEl) menuEl.style.display = 'none';
+  if (gameEl) gameEl.style.display = 'block';
   syncGameHiDPISize();
+  requestAnimationFrame(() => syncGameHiDPISize());
   hud.show();
   touchControls.setMode('match');
   game.scene.stop('TrainingScene');
@@ -174,7 +190,12 @@ window.addEventListener('app:start-match', ((e: CustomEvent) => {
 }) as EventListener);
 
 window.addEventListener('app:start-training', ((e: CustomEvent) => {
+  const gameEl = document.getElementById('game-container');
+  const menuEl = document.getElementById('menu-ui');
+  if (menuEl) menuEl.style.display = 'none';
+  if (gameEl) gameEl.style.display = 'block';
   syncGameHiDPISize();
+  requestAnimationFrame(() => syncGameHiDPISize());
   hud.hide();
   touchControls.setMode('training');
   game.scene.stop('MatchScene');

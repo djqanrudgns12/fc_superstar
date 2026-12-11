@@ -907,10 +907,10 @@ export class TrainingScene extends Phaser.Scene {
     // ── 1. Player Movement (with Acceleration Inertia + Virtual Joystick) ──
     const isSprinting = Boolean((this.sprintKeyShift && this.sprintKeyShift.isDown) || virtualTouchInput.sprinting);
     const baseSpeed = 225 * (isSprinting ? 1.36 : 1.0);
-    const leftDown = this.wasdKeys.A.isDown || this.cursors.left.isDown;
-    const rightDown = this.wasdKeys.D.isDown || this.cursors.right.isDown;
-    const upDown = this.wasdKeys.W.isDown || this.cursors.up.isDown;
-    const downDown = this.wasdKeys.S.isDown || this.cursors.down.isDown;
+    const leftDown = Boolean(this.wasdKeys?.A?.isDown || this.cursors?.left?.isDown);
+    const rightDown = Boolean(this.wasdKeys?.D?.isDown || this.cursors?.right?.isDown);
+    const upDown = Boolean(this.wasdKeys?.W?.isDown || this.cursors?.up?.isDown);
+    const downDown = Boolean(this.wasdKeys?.S?.isDown || this.cursors?.down?.isDown);
 
     const prevHeading = this.moveHeading;
     let ix = 0;
