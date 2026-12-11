@@ -14,6 +14,7 @@ import { renderTrainingScreen } from './presentation/ui/screens/TrainingScreen';
 import { renderMatchResultScreen } from './presentation/ui/screens/MatchResultScreen';
 import { renderAcquisitionScreen } from './presentation/ui/screens/AcquisitionScreen';
 import { InGameHUD } from './presentation/ui/HUD';
+import { TouchControls } from './presentation/ui/TouchControls';
 
 import { BootScene } from './presentation/scenes/BootScene';
 import { MatchScene } from './presentation/scenes/MatchScene';
@@ -50,9 +51,13 @@ router.register('training', renderTrainingScreen);
 router.register('matchResult', renderMatchResultScreen);
 router.register('acquisition', renderAcquisitionScreen);
 
-// 3. Setup Crisp HiDPI Phaser Game (prevents blurry upscaling & aspect-ratio distortion)
+// 3. Setup Crisp HiDPI Phaser Game (prevents blurry upscaling & optimizes mobile DPR)
 function getHiDPICanvasSize(): { width: number; height: number } {
-  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2);
+  const isMobile = (window.innerWidth || 1280) <= 900 || (navigator.maxTouchPoints || 0) > 0;
+  const rawDpr = window.devicePixelRatio || 1;
+  const dpr = isMobile
+    ? Math.min(Math.max(rawDpr, 1), 1.75)
+    : Math.min(Math.max(rawDpr, 1.5), 2);
   const w = Math.max(320, Math.round((window.innerWidth || 1280) * dpr));
   const h = Math.max(320, Math.round((window.innerHeight || 720) * dpr));
   return { width: w, height: h };
@@ -96,9 +101,14 @@ function syncGameHiDPISize() {
 }
 
 window.addEventListener('resize', syncGameHiDPISize);
+window.addEventListener('orientationchange', () => {
+  setTimeout(syncGameHiDPISize, 80);
+});
+window.visualViewport?.addEventListener('resize', syncGameHiDPISize);
 
-// 4. Setup HUD
+// 4. Setup HUD & Multi-Touch Virtual Gamepad
 const hud = new InGameHUD('game-hud');
+const touchControls = new TouchControls('game-container');
 hud.init({
   onPause: () => {
     const matchScene = game.scene.getScene('MatchScene') as MatchScene;
@@ -122,6 +132,7 @@ hud.init({
     game.scene.stop('MatchScene');
     game.scene.stop('TrainingScene');
     hud.hide();
+    touchControls.setMode('hidden');
 
     const gameContainer = document.getElementById('game-container');
     const menuUI = document.getElementById('menu-ui');
@@ -157,6 +168,7 @@ hud.init({
 window.addEventListener('app:start-match', ((e: CustomEvent) => {
   syncGameHiDPISize();
   hud.show();
+  touchControls.setMode('match');
   game.scene.stop('TrainingScene');
   game.scene.start('MatchScene', e.detail);
 }) as EventListener);
@@ -164,9 +176,14 @@ window.addEventListener('app:start-match', ((e: CustomEvent) => {
 window.addEventListener('app:start-training', ((e: CustomEvent) => {
   syncGameHiDPISize();
   hud.hide();
+  touchControls.setMode('training');
   game.scene.stop('MatchScene');
   game.scene.start('TrainingScene', e.detail);
 }) as EventListener);
+
+window.addEventListener('app:exit-gameplay', () => {
+  touchControls.setMode('hidden');
+});
 
 // 6. Initial Render (Fast-Boot from L3 Snapshot)
 router.renderCurrentScreen('home');

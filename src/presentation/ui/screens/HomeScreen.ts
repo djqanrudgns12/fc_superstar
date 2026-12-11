@@ -445,6 +445,9 @@ export function renderHomeScreen(container: HTMLElement): void {
         <span><kbd>B</kbd> 선수 교체</span>
         <span><kbd>T</kbd> 전술 전환</span>
       </div>
+      <div class="home-controls-mobile">
+        모바일 터치: 좌측 조이스틱 이동 · 우측 슛(길게 누르기)/패스/태클/GK/시점 버튼
+      </div>
     </div>
   `;
   wrapper.appendChild(footerCard);

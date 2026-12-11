@@ -25,6 +25,7 @@ import {
   type PlayerVisualProfile,
 } from './PlayerAppearance';
 import type { TrainingType } from '../../shared/types/index';
+import { virtualTouchInput, resetVirtualTouchInput } from '../ui/TouchControls';
 
 export interface TrainingSceneData {
   playerId: string;
@@ -903,8 +904,8 @@ export class TrainingScene extends Phaser.Scene {
       this.ballLooseStunMs = Math.max(0, this.ballLooseStunMs - delta);
     }
 
-    // ── 1. Player Movement (with Acceleration Inertia) ──
-    const isSprinting = Boolean(this.sprintKeyShift && this.sprintKeyShift.isDown);
+    // ── 1. Player Movement (with Acceleration Inertia + Virtual Joystick) ──
+    const isSprinting = Boolean((this.sprintKeyShift && this.sprintKeyShift.isDown) || virtualTouchInput.sprinting);
     const baseSpeed = 225 * (isSprinting ? 1.36 : 1.0);
     const leftDown = this.wasdKeys.A.isDown || this.cursors.left.isDown;
     const rightDown = this.wasdKeys.D.isDown || this.cursors.right.isDown;
@@ -919,12 +920,16 @@ export class TrainingScene extends Phaser.Scene {
     if (upDown) iy -= 1;
     if (downDown) iy += 1;
 
-    const isMoving = ix !== 0 || iy !== 0;
+    ix += virtualTouchInput.moveX;
+    iy += virtualTouchInput.moveY;
+
+    const len = Math.hypot(ix, iy);
+    const isMoving = len > 0.05;
 
     if (isMoving) {
-      const len = Math.sqrt(ix * ix + iy * iy);
-      const targetVx = (ix / len) * baseSpeed;
-      const targetVy = (iy / len) * baseSpeed;
+      const mag = Math.min(1, len);
+      const targetVx = (ix / len) * baseSpeed * mag;
+      const targetVy = (iy / len) * baseSpeed * mag;
       const accel = Math.min(1, 15 * dt);
       this.playerVx = Phaser.Math.Linear(this.playerVx, targetVx, accel);
       this.playerVy = Phaser.Math.Linear(this.playerVy, targetVy, accel);
@@ -1379,6 +1384,9 @@ export class TrainingScene extends Phaser.Scene {
   }
 
   private exitTraining() {
+    resetVirtualTouchInput();
+    window.dispatchEvent(new CustomEvent('app:exit-gameplay'));
+
     const gameContainer = document.getElementById('game-container');
     const menuUI = document.getElementById('menu-ui');
     if (gameContainer) gameContainer.style.display = 'none';

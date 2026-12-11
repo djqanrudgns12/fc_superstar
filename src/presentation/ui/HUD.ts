@@ -547,6 +547,7 @@ export class InGameHUD {
     gameStore.getState().applyMatchRewards(result);
 
     this.hide();
+    window.dispatchEvent(new CustomEvent('app:exit-gameplay'));
 
     const gameContainer = document.getElementById('game-container');
     const menuUI = document.getElementById('menu-ui');

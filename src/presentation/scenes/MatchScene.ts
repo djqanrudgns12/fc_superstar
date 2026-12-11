@@ -57,6 +57,11 @@ import {
   optimizeImageElementToCanvas,
 } from '../ui/jumbotronImageOptimizer';
 import { syncJumbotronFromRemote } from '../../infrastructure/storage/jumbotronSync';
+import {
+  virtualTouchInput,
+  resetVirtualTouchInput,
+  type TouchActionType,
+} from '../ui/TouchControls';
 
 const PITCH_INVADER_CHANCE = 0.30;
 
@@ -459,6 +464,8 @@ export class MatchScene extends Phaser.Scene {
       this.time.paused = false;
       this.time.timeScale = 1;
     }
+    this.cameraViewMode = this.scale.width < this.scale.height ? 1 : 0;
+    resetVirtualTouchInput();
   }
 
   private getViewScale(): number {
@@ -628,6 +635,46 @@ export class MatchScene extends Phaser.Scene {
     }) as EventListener;
     window.addEventListener('app:jumbotron-updated', onJumbotronUpdated);
 
+    const onTouchAction = ((e: CustomEvent<{ action: TouchActionType }>) => {
+      if (!this.scene.isActive() || this.isPaused) return;
+      const action = e.detail?.action;
+      if (!action) return;
+
+      if (action === 'pass') {
+        if (!this.isMatchRunning && this.ballOwner && this.ballOwner.team === 'user') {
+          this.flushPendingPhaseResume();
+        }
+        if (this.controlledActorP1 && this.ballOwner === this.controlledActorP1) {
+          this.handleP1Pass();
+        } else {
+          this.switchControlledPlayerP1();
+        }
+      } else if (action === 'shoot-start') {
+        if (!this.isMatchRunning && this.ballOwner && this.ballOwner.team === 'user') {
+          this.flushPendingPhaseResume();
+        }
+        if (this.controlledActorP1 && this.ballOwner === this.controlledActorP1) {
+          this.isChargingShotP1 = true;
+          this.shotChargeP1 = 0;
+        } else {
+          this.handleP1StandingTackle();
+        }
+      } else if (action === 'shoot-end') {
+        if (this.isChargingShotP1) {
+          this.isChargingShotP1 = false;
+          this.executeP1Shoot(Math.max(0.2, this.shotChargeP1));
+          this.shotChargeP1 = 0;
+        }
+      } else if (action === 'tackle') {
+        this.handleP1Tackle();
+      } else if (action === 'gk-dive') {
+        this.handleGoalkeeperDive('user');
+      } else if (action === 'toggle-camera') {
+        this.toggleCameraViewMode();
+      }
+    }) as EventListener;
+    window.addEventListener('app:touch-action', onTouchAction);
+
     // Keep viewport layout crisp on window resize
     const onResize = () => {
       if (!this.scene.isActive()) return;
@@ -639,6 +686,8 @@ export class MatchScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.scale.off('resize', onResize);
       window.removeEventListener('app:jumbotron-updated', onJumbotronUpdated);
+      window.removeEventListener('app:touch-action', onTouchAction);
+      resetVirtualTouchInput();
       this.clearJumbotronMedia();
     });
 
@@ -2616,10 +2665,12 @@ export class MatchScene extends Phaser.Scene {
     // 0. Guaranteed Kickoff / Set-Piece Progression (delta + wall-clock fallback + quick WASD start)
     if (this.phaseResumeCallback) {
       this.phaseResumeTimerMs -= delta;
+      const touchMoving = Math.hypot(virtualTouchInput.moveX, virtualTouchInput.moveY) > 0.15;
       const movePressed = Boolean(
-        this.wasdKeys &&
+        touchMoving ||
+        (this.wasdKeys &&
         (this.wasdKeys.W.isDown || this.wasdKeys.A.isDown || this.wasdKeys.S.isDown || this.wasdKeys.D.isDown ||
-         this.cursors?.up?.isDown || this.cursors?.down?.isDown || this.cursors?.left?.isDown || this.cursors?.right?.isDown)
+         this.cursors?.up?.isDown || this.cursors?.down?.isDown || this.cursors?.left?.isDown || this.cursors?.right?.isDown))
       );
       const canQuickStart = Boolean(
         this.pitchInvasionPhase === 'idle' &&
@@ -2818,10 +2869,14 @@ export class MatchScene extends Phaser.Scene {
     if (upDown) vy -= 1;
     if (downDown) vy += 1;
 
-    if (vx !== 0 || vy !== 0) {
-      const len = Math.sqrt(vx * vx + vy * vy);
-      actor.vx = (vx / len) * speed;
-      actor.vy = (vy / len) * speed;
+    vx += virtualTouchInput.moveX;
+    vy += virtualTouchInput.moveY;
+
+    const len = Math.hypot(vx, vy);
+    if (len > 0.01) {
+      const mag = Math.min(1, len);
+      actor.vx = (vx / len) * speed * mag;
+      actor.vy = (vy / len) * speed * mag;
       actor.facingAngle = Math.atan2(actor.vy, actor.vx);
     } else {
       actor.vx *= 0.8;
@@ -4008,33 +4063,37 @@ export class MatchScene extends Phaser.Scene {
     }
   }
 
+  private getCameraZoomForMode(mode: 0 | 1): number {
+    const vs = this.getViewScale();
+    const isPortrait = this.scale.width < this.scale.height;
+    if (mode === 0) {
+      return isPortrait ? Math.max(0.42, 0.62 * vs) : 0.52 * vs;
+    }
+    return isPortrait ? Math.max(0.86, 1.18 * vs) : 0.98 * vs;
+  }
+
   public toggleCameraViewMode() {
     // Toggles strictly between 0 (하늘 고정 뷰) and 1 (3인칭 추적 뷰) — 1st-person removed!
     this.cameraViewMode = (this.cameraViewMode === 0 ? 1 : 0) as 0 | 1;
-    const vs = this.getViewScale();
+    this.cameras.main.setZoom(this.getCameraZoomForMode(this.cameraViewMode));
+    this.syncScreenUiLayout();
 
     if (this.cameraViewMode === 0) {
-      this.cameras.main.setZoom(0.52 * vs);
-      this.syncScreenUiLayout();
       this.showRefereeMessage('[시점] 하늘 고정 뷰 (Sky View)', 1300);
     } else {
-      this.cameras.main.setZoom(0.98 * vs);
-      this.syncScreenUiLayout();
       this.showRefereeMessage('[시점] 3인칭 추적 뷰 (3rd-Person)', 1300);
     }
     this.renderRadar();
   }
 
   private updateCamera() {
-    const vs = this.getViewScale();
+    this.cameras.main.setZoom(this.getCameraZoomForMode(this.cameraViewMode));
     if (this.cameraViewMode === 0) {
-      this.cameras.main.setZoom(0.52 * vs);
       const targetX = -this.scale.width / 2;
       const targetY = -this.scale.height / 2;
       this.cameras.main.scrollX = Phaser.Math.Linear(this.cameras.main.scrollX, targetX, 0.14);
       this.cameras.main.scrollY = Phaser.Math.Linear(this.cameras.main.scrollY, targetY, 0.14);
     } else {
-      this.cameras.main.setZoom(0.98 * vs);
       const focus =
         this.pitchInvasionPhase !== 'idle' && this.pitchInvader?.container.visible
           ? { wx: this.pitchInvader.wx, wy: this.pitchInvader.wy }
@@ -4049,13 +4108,11 @@ export class MatchScene extends Phaser.Scene {
   }
 
   private updateCameraInstant() {
-    const vs = this.getViewScale();
+    this.cameras.main.setZoom(this.getCameraZoomForMode(this.cameraViewMode));
     if (this.cameraViewMode === 0) {
-      this.cameras.main.setZoom(0.52 * vs);
       this.cameras.main.scrollX = -this.scale.width / 2;
       this.cameras.main.scrollY = -this.scale.height / 2;
     } else {
-      this.cameras.main.setZoom(0.98 * vs);
       const focus =
         this.pitchInvasionPhase !== 'idle' && this.pitchInvader?.container.visible
           ? { wx: this.pitchInvader.wx, wy: this.pitchInvader.wy }
@@ -4223,33 +4280,39 @@ export class MatchScene extends Phaser.Scene {
     this.radarGfx.clear();
 
     const s = this.getViewScale();
+    const dprX = this.scale.width / Math.max(1, window.innerWidth || 720);
     const safeTopY = this.getHudTopSafeCanvasY();
-    const rw = Math.min(162 * s, this.scale.width * 0.28);
+    const isPortrait = this.scale.width < this.scale.height;
+    const targetW = isPortrait
+      ? Math.min(this.scale.width * 0.26, Math.max(124 * s, 96 * dprX))
+      : Math.min(162 * s, this.scale.width * 0.28);
+    const rw = targetW;
     const rh = rw * (102 / 162);
-    const rx = this.scale.width - rw - 16 * s;
-    const ry = Math.max(safeTopY + 6 * s, 60 * s);
+    const rs = rw / 162;
+    const rx = this.scale.width - rw - 14 * rs;
+    const ry = Math.max(safeTopY + 6 * dprX, 60 * s);
 
     // Pitch backdrop (fast beveled rect, zero Earcut)
     this.radarGfx.fillStyle(0xB89B68, 0.88);
-    fillFastBevelRect(this.radarGfx, rx - 1.6 * s, ry - 1.6 * s, rw + 3.2 * s, rh + 3.2 * s, 6 * s);
+    fillFastBevelRect(this.radarGfx, rx - 1.6 * rs, ry - 1.6 * rs, rw + 3.2 * rs, rh + 3.2 * rs, 6 * rs);
     this.radarGfx.fillStyle(0x16181C, 0.88);
-    fillFastBevelRect(this.radarGfx, rx, ry, rw, rh, 5 * s);
+    fillFastBevelRect(this.radarGfx, rx, ry, rw, rh, 5 * rs);
 
     // Halfway line & Center circle
-    this.radarGfx.lineStyle(1 * s, 0xffffff, 0.35);
+    this.radarGfx.lineStyle(1 * rs, 0xffffff, 0.35);
     this.radarGfx.lineBetween(rx + rw / 2, ry, rx + rw / 2, ry + rh);
-    this.radarGfx.strokeCircle(rx + rw / 2, ry + rh / 2, 14 * s);
+    this.radarGfx.strokeCircle(rx + rw / 2, ry + rh / 2, 14 * rs);
 
     // Goal boxes
-    this.radarGfx.strokeRect(rx, ry + rh * 0.28, 22 * s, rh * 0.44);
-    this.radarGfx.strokeRect(rx + rw - 22 * s, ry + rh * 0.28, 22 * s, rh * 0.44);
+    this.radarGfx.strokeRect(rx, ry + rh * 0.28, 22 * rs, rh * 0.44);
+    this.radarGfx.strokeRect(rx + rw - 22 * rs, ry + rh * 0.28, 22 * rs, rh * 0.44);
 
     // Main Referee dot (Neon Yellow)
     if (this.mainReferee) {
       const refX = rx + (this.mainReferee.wx / PITCH_WIDTH) * rw;
       const refY = ry + (this.mainReferee.wy / PITCH_HEIGHT) * rh;
       this.radarGfx.fillStyle(0xE6F542, 0.95);
-      fillFastCircle(this.radarGfx, refX, refY, 2.3 * s, 8);
+      fillFastCircle(this.radarGfx, refX, refY, 2.3 * rs, 8);
     }
 
     // Players dots
@@ -4260,18 +4323,18 @@ export class MatchScene extends Phaser.Scene {
 
       if (actor.isControlled) {
         this.radarGfx.fillStyle(0xD4AF37, 0.95);
-        fillFastCircle(this.radarGfx, px, py, 5.0 * s, 8);
+        fillFastCircle(this.radarGfx, px, py, 5.0 * rs, 8);
       }
 
       this.radarGfx.fillStyle(actor.team === 'user' ? 0x4A90E2 : 0xE74C3C, 1);
-      fillFastCircle(this.radarGfx, px, py, 2.8 * s, 8);
+      fillFastCircle(this.radarGfx, px, py, 2.8 * rs, 8);
     }
 
     // Ball dot
     const bx = rx + (this.ballWx / PITCH_WIDTH) * rw;
     const by = ry + (this.ballWy / PITCH_HEIGHT) * rh;
     this.radarGfx.fillStyle(0xffffff, 1);
-    fillFastCircle(this.radarGfx, bx, by, 3.2 * s, 8);
+    fillFastCircle(this.radarGfx, bx, by, 3.2 * rs, 8);
   }
 
   // ================================================================
